@@ -110,7 +110,11 @@ export function AttackPredictionPage() {
   useEffect(() => {
     setLoading(true);
     apiService.getForecast()
-      .then(setForecast)
+      .then(f => {
+        // This endpoint reads the backend's default session, so it usually returns the empty
+        // placeholder. That must not replace a forecast already received over the websocket.
+        if (f.current_stage !== 'No Active Session' || !useForecastStore.getState().currentForecast) setForecast(f);
+      })
       .catch(() => {/* backend may not be up yet – WS will supply it */})
       .finally(() => setLoading(false));
   }, [setForecast, setLoading]);

@@ -5,6 +5,12 @@
 /** Device kind. 'unknown' whenever the data does not say — kinds are never guessed into existence. */
 export type EntityKind = 'workstation' | 'server' | 'infrastructure' | 'external' | 'unknown';
 
+/**
+ * Device symbol drawn for a host. Derived only from the host's own classification and label (see
+ * `deviceTypeOf`); anything the data does not say is 'unknown'.
+ */
+export type DeviceType = 'server' | 'workstation' | 'router' | 'external' | 'unknown';
+
 /** Threat overlay, separate from kind so type and severity stay visually distinguishable. */
 export type ThreatLevel = 'none' | 'suspicious' | 'high';
 
@@ -29,6 +35,8 @@ export interface GraphEntity {
   ip: string;
   label: string;
   kind: EntityKind;
+  /** Symbol for the 3D view; same evidence as `kind`, never guessed. */
+  deviceType: DeviceType;
   classification: SourceClassification;
   threat: ThreatLevel;
   risk: RiskLevel | null;

@@ -1,11 +1,15 @@
-import { useMemo } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import {
   ReactFlow,
   Background,
   Controls,
+  BaseEdge,
+  EdgeText,
+  getSmoothStepPath,
   type Node,
   type Edge,
   type NodeProps,
+  type EdgeProps,
   Handle,
   Position,
   MarkerType,
@@ -14,154 +18,184 @@ import '@xyflow/react/dist/style.css';
 import { ShieldAlert, Server, Laptop, Database, Lock, ShieldCheck } from 'lucide-react';
 import { useSimplifiedSimulatorStore, TopologyNode } from '@/store/simplifiedSimulatorStore';
 
+type NodeStatus = 'compromised' | 'target' | 'candidate' | 'projected' | 'normal';
+
+const NODE_WIDTH = 224;
+
+// Short viewports get tighter rows and two-line cards (CVE and zone stay in the tooltip and
+// inspector), so the graph stays readable while the defensive action stays above the fold.
+const ROW_GAP_TALL = 110;
+const ROW_GAP_SHORT = 90;
+// Topologies with few tiers have room to spare, so the edge label gets its own gap between rows.
+const ROW_GAP_SPARSE = 160;
+const TALL_QUERY = '(min-height: 960px)';
+
+function subscribeTall(onChange: () => void) {
+  const query = window.matchMedia(TALL_QUERY);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+}
+const isTallViewport = () => window.matchMedia(TALL_QUERY).matches;
+
+// Fixed top-to-bottom tiers for the default enterprise topology: [x, row].
+const FIXED_POSITIONS: Record<string, [number, number]> = {
+  '198.51.100.44': [240, 0],  // Attacker
+  '10.0.0.1':      [240, 1],  // Gateway
+  '10.0.1.10':     [240, 2],  // DMZ Web App
+  '10.0.2.15':     [0, 3],    // App Core Server
+  '10.0.2.60':     [480, 3],  // HR Workstation
+  '10.0.2.55':     [240, 4],  // Admin Workstation
+  '10.0.3.20':     [0, 5],    // Production SQL Database
+  '10.0.3.5':      [480, 5],  // Domain Controller
+};
+
+const CATEGORY_TIER: Record<string, number> = {
+  suspicious: 0, external: 0, gateway: 1, server: 2, workstation: 3, internal: 3, database: 4,
+};
+
+/** Tiered layout for live topologies that do not match the default one. */
+function layoutByCategory(nodes: TopologyNode[], rowGap: number) {
+  const tiers: TopologyNode[][] = [[], [], [], [], []];
+  nodes.forEach(n => tiers[CATEGORY_TIER[n.category] ?? 3].push(n));
+
+  const positions = new Map<string, { x: number; y: number }>();
+  const perRow = 4;
+  let row = 0;
+  tiers.forEach(tier => {
+    for (let i = 0; i < tier.length; i += perRow) {
+      const slice = tier.slice(i, i + perRow);
+      const offset = ((perRow - slice.length) * (NODE_WIDTH + 24)) / 2;
+      slice.forEach((n, col) => positions.set(n.id, { x: offset + col * (NODE_WIDTH + 24), y: row * rowGap }));
+      row += 1;
+    }
+  });
+  return positions;
+}
+
+function NodeIcon({ node }: { node: TopologyNode }) {
+  const props = { size: 15, 'aria-hidden': true } as const;
+  if (node.category === 'suspicious') return <ShieldAlert {...props} />;
+  if (node.category === 'gateway') return <ShieldCheck {...props} />;
+  if (node.category === 'database') return <Database {...props} />;
+  if (node.role.includes('Domain Controller') || node.ports.includes('88')) return <Lock {...props} />;
+  if (node.category === 'server') return <Server {...props} />;
+  return <Laptop {...props} />;
+}
+
 function EnterpriseNodeComponent({ data }: NodeProps) {
   const node = data.node as TopologyNode;
-  const status = data.status as 'compromised' | 'target' | 'candidate' | 'projected' | 'normal';
+  const status = data.status as NodeStatus;
   const isSelected = !!data.isSelected;
+  const isSource = node.category === 'suspicious';
+  const open = () => (data.onClick as (n: TopologyNode) => void)(node);
 
-  const getTheme = () => {
-    switch (status) {
-      case 'target':
-        return {
-          bg: '#fee2e2',
-          border: '#dc2626',
-          text: '#991b1b',
-          badgeBg: '#dc2626',
-          badgeText: '#fff',
-          badgeLabel: '⚡ ACTIVE TARGET',
-          glow: '0 0 20px rgba(220,38,38,0.5)',
-        };
-      case 'compromised':
-        return {
-          bg: 'var(--bg-card)',
-          border: '#ef4444',
-          text: 'var(--text-primary)',
-          badgeBg: '#fee2e2',
-          badgeText: '#b91c1c',
-          badgeLabel: node.category === 'suspicious' ? '⚠️ SUSPICIOUS' : '💥 COMPROMISED',
-          glow: '0 0 8px rgba(239,68,68,0.25)',
-        };
-      case 'candidate':
-        return {
-          bg: '#fffbeb',
-          border: '#f59e0b',
-          text: '#92400e',
-          badgeBg: '#f59e0b',
-          badgeText: '#fff',
-          badgeLabel: '🔮 PREDICTED NEXT',
-          glow: '0 0 16px rgba(245,158,11,0.4)',
-        };
-      case 'projected':
-        return {
-          bg: '#f5f3ff',
-          border: '#8b5cf6',
-          text: '#6d28d9',
-          badgeBg: '#8b5cf6',
-          badgeText: '#fff',
-          badgeLabel: data.projectedTag ? String(data.projectedTag) : '⏳ PROJECTED',
-          glow: '0 0 10px rgba(139,92,246,0.25)',
-        };
-      default:
-        return {
-          bg: 'var(--bg-card)',
-          border: 'var(--border-default)',
-          text: 'var(--text-primary)',
-          badgeBg: 'var(--bg-workspace)',
-          badgeText: 'var(--text-muted)',
-          badgeLabel: node.criticality ? `${node.criticality} Priority` : node.role,
-          glow: '0 2px 8px rgba(0,0,0,0.04)',
-        };
-    }
-  };
+  let badge: { label: string; tone: string };
+  if (status === 'target') badge = { label: 'Active target', tone: 'critical' };
+  else if (status === 'compromised') {
+    badge = isSource ? { label: 'Threat source', tone: 'solid' } : { label: 'Compromised', tone: 'critical' };
+  } else if (status === 'candidate') badge = { label: 'Next predicted', tone: 'open' };
+  else if (status === 'projected') badge = { label: String(data.projectedTag || 'Projected'), tone: 'future' };
+  else badge = { label: isSource ? 'Suspicious' : node.criticality || node.role, tone: 'outline' };
 
-  const theme = getTheme();
-
-  const getIcon = () => {
-    if (node.category === 'suspicious') return <ShieldAlert size={17} color={theme.text} />;
-    if (node.category === 'gateway') return <ShieldCheck size={17} color={theme.text} />;
-    if (node.category === 'database') return <Database size={17} color={theme.text} />;
-    if (node.role.includes('Domain Controller') || node.ports.includes('88')) return <Lock size={17} color={theme.text} />;
-    if (node.category === 'server') return <Server size={17} color={theme.text} />;
-    return <Laptop size={17} color={theme.text} />;
-  };
+  const cve = node.vulnerabilities[0]?.split(' ')[0];
+  const meta = [cve, node.zone].filter(Boolean).join(' · ');
 
   return (
     <div
-      onClick={() => (data.onClick as Function)?.(node)}
-      style={{
-        background: theme.bg,
-        border: `2px solid ${isSelected ? 'var(--primary)' : theme.border}`,
-        borderRadius: 12,
-        padding: '10px 14px',
-        minWidth: 170,
-        maxWidth: 200,
-        boxShadow: isSelected ? `0 0 0 3px rgba(99,102,241,0.3), ${theme.glow}` : theme.glow,
-        color: theme.text,
-        transition: 'all 0.25s ease',
-        cursor: 'pointer',
-        position: 'relative',
+      className={`fs-node fs-node--${status}${isSource ? ' fs-node--source' : ''}${isSelected ? ' fs-node--selected' : ''}`}
+      role="button"
+      tabIndex={0}
+      aria-label={`${node.name}, ${node.ip}, ${badge.label}. Open entity profile`}
+      title={`${node.name}\n${node.role}\n${node.zone}${node.vulnerabilities[0] ? `\n${node.vulnerabilities[0]}` : ''}`}
+      onClick={open}
+      onKeyDown={e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          open();
+        }
       }}
     >
-      <Handle type="target" position={Position.Left} style={{ opacity: 0 }} />
+      <Handle id="t-top" type="target" position={Position.Top} />
+      <Handle id="t-left" type="target" position={Position.Left} />
+      <Handle id="t-right" type="target" position={Position.Right} />
+      <Handle id="t-bottom" type="target" position={Position.Bottom} />
 
-      {/* Pulse ring for active target */}
-      {status === 'target' && (
-        <div style={{
-          position: 'absolute', inset: -5, borderRadius: 16,
-          border: '2px solid rgba(220,38,38,0.6)',
-          animation: 'pulse 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-          pointerEvents: 'none',
-        }} />
-      )}
+      {status === 'candidate' && <span className="fs-node__pulse" aria-hidden="true" />}
 
-      {/* Top Badge */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-        <span style={{
-          fontSize: 8, fontWeight: 800, padding: '2px 7px', borderRadius: 999,
-          background: theme.badgeBg, color: theme.badgeText,
-          textTransform: 'uppercase', letterSpacing: '0.4px',
-        }}>
-          {theme.badgeLabel}
-        </span>
-        <span style={{ fontSize: 9, color: 'var(--text-muted)', fontWeight: 600 }}>
-          {node.zone.split(' ')[0]}
-        </span>
+      <div className="fs-node__line">
+        <NodeIcon node={node} />
+        <span className="fs-item-title fs-node__name">{node.name}</span>
       </div>
-
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-        <div style={{
-          width: 30, height: 30, borderRadius: 8, background: 'rgba(255,255,255,0.7)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-          border: '1px solid rgba(0,0,0,0.06)'
-        }}>
-          {getIcon()}
-        </div>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div style={{ fontWeight: 800, fontSize: 12, letterSpacing: '-0.3px', lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {node.name}
-          </div>
-          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--text-secondary)', marginTop: 2 }}>
-            {node.ip}
-          </div>
-        </div>
+      <div className="fs-node__line">
+        <span className={`fs-badge fs-badge--${badge.tone}`}>{badge.label}</span>
+        <span className="fs-mono fs-node__ip">{node.ip}</span>
       </div>
+      {!!data.showMeta && <div className="fs-node__meta">{meta}</div>}
 
-      {/* Vulnerabilities snippet */}
-      {node.vulnerabilities.length > 0 && (
-        <div style={{ marginTop: 6, paddingTop: 4, borderTop: '1px solid rgba(0,0,0,0.05)', fontSize: 9, color: '#dc2626', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          ⚠️ {node.vulnerabilities[0]}
-        </div>
-      )}
-
-      <Handle type="source" position={Position.Right} style={{ opacity: 0 }} />
+      <Handle id="s-top" type="source" position={Position.Top} />
+      <Handle id="s-left" type="source" position={Position.Left} />
+      <Handle id="s-right" type="source" position={Position.Right} />
+      <Handle id="s-bottom" type="source" position={Position.Bottom} />
     </div>
   );
 }
 
-const nodeTypes = { enterprise: EnterpriseNodeComponent };
+/** Smooth-step edge that can carry the thin "forecast in progress" highlight. */
+function ForecastEdge({
+  id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition,
+  style, markerEnd, label, labelStyle, labelBgStyle, data,
+}: EdgeProps) {
+  // The offset is small so the path does not double back across the short gap between rows.
+  const [path, labelX, labelY] = getSmoothStepPath({
+    sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, offset: 10,
+  });
+  // The label is drawn after the highlight so the moving line never strikes through it.
+  return (
+    <>
+      <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />
+      {data?.highlight ? <path d={path} pathLength={1} className="fs-edge-draw" /> : null}
+      {label ? (
+        <EdgeText
+          x={labelX}
+          y={labelY}
+          label={label}
+          labelStyle={labelStyle}
+          labelBgStyle={labelBgStyle}
+          labelBgPadding={[6, 3]}
+          labelBgBorderRadius={4}
+        />
+      ) : null}
+    </>
+  );
+}
 
-export function SimplifiedWholeNetworkGraph({ onNodeClick }: { onNodeClick: (node: TopologyNode) => void }) {
+const nodeTypes = { enterprise: EnterpriseNodeComponent };
+const edgeTypes = { forecast: ForecastEdge };
+// The zoom floor keeps card text readable; a narrow or short canvas is panned instead.
+const fitViewOptions = { padding: 0.02, minZoom: 0.8, maxZoom: 1.1 };
+
+/** Pick the handle pair that matches the relative position of the two cards. */
+function handlesFor(from?: { x: number; y: number }, to?: { x: number; y: number }) {
+  if (!from || !to) return { sourceHandle: 's-bottom', targetHandle: 't-top' };
+  if (Math.abs(to.y - from.y) < 40) {
+    return to.x >= from.x
+      ? { sourceHandle: 's-right', targetHandle: 't-left' }
+      : { sourceHandle: 's-left', targetHandle: 't-right' };
+  }
+  return to.y > from.y
+    ? { sourceHandle: 's-bottom', targetHandle: 't-top' }
+    : { sourceHandle: 's-top', targetHandle: 't-bottom' };
+}
+
+export function SimplifiedWholeNetworkGraph({
+  onNodeClick,
+  selectedId,
+}: {
+  onNodeClick: (node: TopologyNode) => void;
+  selectedId?: string | null;
+}) {
   const {
+    status: simStatus,
     compromisedNodes,
     attackChain,
     candidateEdges,
@@ -170,32 +204,32 @@ export function SimplifiedWholeNetworkGraph({ onNodeClick }: { onNodeClick: (nod
     snapshotEdges,
     currentStep
   } = useSimplifiedSimulatorStore();
+  const tall = useSyncExternalStore(subscribeTall, isTallViewport);
+  const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
 
+  // A completed run has no next step, even if paths remain beyond the K horizon.
+  const openCandidates = useMemo(
+    () => (simStatus === 'completed' ? [] : candidateEdges),
+    [simStatus, candidateEdges],
+  );
   const activeTargetId = attackChain.length > 0 ? attackChain[attackChain.length - 1].targetId : null;
-  const bestCandidateTarget = candidateEdges.length > 0 ? candidateEdges[0].target : null;
+  const bestCandidate = openCandidates.length > 0 ? openCandidates[0] : null;
+  const bestCandidateTarget = bestCandidate?.target ?? null;
+
+  const positions = useMemo(() => {
+    const fewTiers = new Set(snapshotNodes.map(n => CATEGORY_TIER[n.category] ?? 3)).size <= 3;
+    const rowGap = fewTiers ? ROW_GAP_SPARSE : tall ? ROW_GAP_TALL : ROW_GAP_SHORT;
+    const allKnown = snapshotNodes.every(n => FIXED_POSITIONS[n.ip]);
+    if (!allKnown) return layoutByCategory(snapshotNodes, rowGap);
+    return new Map(snapshotNodes.map(n => {
+      const [x, row] = FIXED_POSITIONS[n.ip];
+      return [n.id, { x, y: row * rowGap }];
+    }));
+  }, [snapshotNodes, tall]);
 
   const nodes: Node[] = useMemo(() => {
-    // Explicit fixed column placements for clean deterministic network topology
-    // Col 0: Attacker (x: 40)
-    // Col 1: Gateway / Perimeter (x: 280)
-    // Col 2: DMZ Web Server (x: 520)
-    // Col 3: App Server & Workstations (x: 770)
-    // Col 4: DC & Crown Jewel DB (x: 1030)
-    const positionsByIp: Record<string, { x: number; y: number }> = {
-      '198.51.100.44': { x: 40, y: 150 },   // Attacker
-      '10.0.0.1':      { x: 270, y: 150 },  // Gateway
-      '10.0.1.10':     { x: 500, y: 100 },  // DMZ Web App
-      '10.0.2.15':     { x: 740, y: 50 },   // App Core Server
-      '10.0.2.55':     { x: 740, y: 190 },  // Admin Workstation
-      '10.0.2.60':     { x: 740, y: 320 },  // HR Workstation
-      '10.0.3.5':      { x: 990, y: 80 },   // Domain Controller
-      '10.0.3.20':     { x: 990, y: 250 },  // Production SQL Database
-    };
-
-    const dynamicColCounts: Record<number, number> = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-
     return snapshotNodes.map((node) => {
-      let status: 'compromised' | 'target' | 'candidate' | 'projected' | 'normal' = 'normal';
+      let status: NodeStatus = 'normal';
       let projectedTag = '';
 
       if (node.id === activeTargetId && currentStep > 0) {
@@ -209,142 +243,141 @@ export function SimplifiedWholeNetworkGraph({ onNodeClick }: { onNodeClick: (nod
         const futureStep = projectedPlan.find(p => p.targetId === node.id && p.status === 'projected');
         if (futureStep) {
           status = 'projected';
-          projectedTag = `K+${futureStep.step}`;
+          projectedTag = `Projected K+${futureStep.step}`;
         }
-      }
-
-      let pos = positionsByIp[node.ip] || positionsByIp[node.id];
-      if (!pos) {
-        const colMap: Record<string, number> = {
-          'suspicious': 0, 'gateway': 1, 'server': 2, 'workstation': 3, 'database': 4
-        };
-        const col = colMap[node.category] ?? 3;
-        const count = dynamicColCounts[col] || 0;
-        dynamicColCounts[col] = count + 1;
-        pos = { x: 40 + col * 240, y: 70 + count * 140 };
       }
 
       return {
         id: node.id,
         type: 'enterprise',
-        position: pos,
+        position: positions.get(node.id) ?? { x: 0, y: 0 },
+        // Cards sit above every link, so a highlighted path never runs across a host's text
+        zIndex: 5,
+        ariaRole: 'group' as const,
+        focusable: false,
         data: {
           node,
           status,
           projectedTag,
+          showMeta: tall,
+          isSelected: node.id === selectedId,
           onClick: onNodeClick
         },
       };
     });
-  }, [snapshotNodes, compromisedNodes, activeTargetId, bestCandidateTarget, projectedPlan, currentStep, onNodeClick]);
+  }, [snapshotNodes, positions, compromisedNodes, activeTargetId, bestCandidateTarget, projectedPlan, currentStep, selectedId, onNodeClick, tall]);
 
   const edges: Edge[] = useMemo(() => {
+    const samePair = (a: string, b: string, c: string, d: string) => (a === c && b === d) || (a === d && b === c);
+
     return snapshotEdges.map(edge => {
-      const isConfirmed = attackChain.some(
-        step => (step.sourceId === edge.source && step.targetId === edge.target) ||
-                (step.sourceId === edge.target && step.targetId === edge.source)
-      );
+      // Chain steps are confirmed, and so is an observed attack link between compromised assets
+      // (the step-0 entry skips the gateway, so it matches no single link).
+      const step = attackChain.find(s => samePair(s.sourceId, s.targetId, edge.source, edge.target));
+      const observed = edge.isObservedAttack && compromisedNodes.has(edge.source) && compromisedNodes.has(edge.target);
+      const confirmed = step ?? (observed ? { sourceId: edge.source, targetId: edge.target } : undefined);
+      const candidate = openCandidates.find(c => samePair(c.source, c.target, edge.source, edge.target));
+      const projected = !confirmed && !candidate
+        ? projectedPlan.find(p => p.status === 'projected' && samePair(p.sourceId, p.targetId, edge.source, edge.target))
+        : undefined;
+      const isActiveForecast = !confirmed && !!candidate && !!bestCandidate &&
+        samePair(bestCandidate.source, bestCandidate.target, edge.source, edge.target);
 
-      const candidateInfo = candidateEdges.find(
-        c => (c.source === edge.source && c.target === edge.target) ||
-             (c.source === edge.target && c.target === edge.source)
-      );
-      const isCandidate = !!candidateInfo;
+      // Attack edges point the way the attack moves, which can be against the link direction.
+      let source = edge.source;
+      let target = edge.target;
+      if (confirmed) { source = confirmed.sourceId; target = confirmed.targetId; }
+      else if (candidate) { source = candidate.source; target = candidate.target; }
+      else if (projected) { source = projected.sourceId; target = projected.targetId; }
 
-      const isFutureProjected = !isConfirmed && !isCandidate && projectedPlan.some(
-        p => p.status === 'projected' &&
-             ((p.sourceId === edge.source && p.targetId === edge.target) ||
-              (p.sourceId === edge.target && p.targetId === edge.source))
-      );
-
-      let color = 'var(--border-default)';
+      let color = 'var(--fs-baseline)';
       let width = 1.5;
-      let strokeDasharray = 'none';
-      let animated = false;
+      let strokeDasharray: string | undefined;
       let label = edge.protocol;
-      let labelFill = 'var(--text-muted)';
-      let labelBg = 'var(--bg-card)';
-      let markerEnd: any = undefined;
+      let labelFill = 'var(--fs-text-secondary)';
+      let labelBorder = 'var(--fs-border-subtle)';
+      let zIndex = 0;
 
-      if (isConfirmed) {
-        color = '#ef4444';
+      if (confirmed) {
+        color = 'var(--fs-critical)';
         width = 3.5;
-        animated = true;
-        label = `💥 Compromised (${edge.protocol})`;
-        labelFill = '#ef4444';
-        labelBg = '#fee2e2';
-        markerEnd = { type: MarkerType.ArrowClosed, color: '#ef4444', width: 20, height: 20 };
-      } else if (isCandidate) {
-        color = '#f59e0b';
-        width = 2.5;
-        strokeDasharray = '6 4';
-        animated = true;
-        label = `⚡ Next Step: ${candidateInfo.techniqueId} (${candidateInfo.priority}% Risk)`;
-        labelFill = '#b45309';
-        labelBg = '#fef3c7';
-        markerEnd = { type: MarkerType.ArrowClosed, color: '#f59e0b', width: 18, height: 18 };
-      } else if (isFutureProjected) {
-        color = '#8b5cf6';
+        label = `Compromised (${edge.protocol})`;
+        labelFill = 'var(--fs-text-primary)';
+        labelBorder = color;
+        zIndex = 2;
+      } else if (candidate) {
+        color = 'var(--fs-open)';
+        width = isActiveForecast ? 3 : 1.75;
+        strokeDasharray = '8 5';
+        label = `${isActiveForecast ? 'Next step' : 'Candidate'}: ${candidate.techniqueId} · risk ${candidate.priority}`;
+        labelFill = 'var(--fs-text-primary)';
+        labelBorder = color;
+        zIndex = isActiveForecast ? 3 : 1;
+      } else if (projected) {
+        color = 'var(--fs-future)';
         width = 2;
-        strokeDasharray = '4 4';
-        animated = true;
-        label = `⏳ Projected Vector`;
-        labelFill = '#6d28d9';
-        labelBg = '#ede9fe';
+        strokeDasharray = '3 5';
+        label = 'Projected vector';
+        labelFill = 'var(--fs-text-primary)';
+        labelBorder = color;
       }
 
       return {
         id: edge.id,
-        source: edge.source,
-        target: edge.target,
-        type: 'smoothstep',
-        animated,
+        source,
+        target,
+        ...handlesFor(positions.get(source), positions.get(target)),
+        type: 'forecast',
+        zIndex,
+        data: { highlight: isActiveForecast && simStatus === 'running', primary: isActiveForecast },
         style: { stroke: color, strokeWidth: width, strokeDasharray },
-        markerEnd,
+        markerEnd: confirmed || candidate
+          ? { type: MarkerType.ArrowClosed, color, width: 14, height: 14, markerUnits: 'userSpaceOnUse' }
+          : undefined,
         label,
-        labelStyle: { fill: labelFill, fontWeight: 700, fontSize: 9 },
-        labelBgStyle: { fill: labelBg, fillOpacity: 0.95, rx: 4, ry: 4 },
+        labelStyle: { fill: labelFill, fontWeight: 550, fontSize: 11.5 },
+        labelBgStyle: { fill: 'var(--fs-bg-card)', stroke: labelBorder, strokeWidth: 1 },
       };
     });
-  }, [snapshotEdges, attackChain, candidateEdges, projectedPlan]);
+  }, [snapshotEdges, positions, compromisedNodes, attackChain, openCandidates, bestCandidate, projectedPlan, simStatus]);
+
+  // Only the next step is labelled, so labels never stack on each other or on the cards.
+  // Every other link shows its label on hover; the legend explains the line styles.
+  const labelledEdges = useMemo(
+    () => edges.map(e => (
+      e.data?.primary || e.id === hoveredEdge ? { ...e, zIndex: e.id === hoveredEdge ? 4 : e.zIndex } : { ...e, label: undefined }
+    )),
+    [edges, hoveredEdge],
+  );
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: 500, background: 'var(--bg-workspace)', borderRadius: 12, border: '1px solid var(--border-default)', overflow: 'hidden' }}>
-      {/* Topology Header Legend */}
-      <div style={{
-        position: 'absolute', top: 12, left: 16, zIndex: 10,
-        display: 'flex', alignItems: 'center', gap: 14,
-        background: 'rgba(255,255,255,0.92)', backdropFilter: 'blur(8px)',
-        padding: '6px 14px', borderRadius: 999, border: '1px solid var(--border-subtle)',
-        fontSize: 11, fontWeight: 700, boxShadow: '0 2px 10px rgba(0,0,0,0.06)'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#ef4444' }}>
-          <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#ef4444' }} /> Confirmed Attack
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#f59e0b' }}>
-          <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#f59e0b' }} /> Candidate (Next Step)
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#8b5cf6' }}>
-          <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#8b5cf6' }} /> Future Projected Horizon
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-muted)' }}>
-          <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--border-default)' }} /> Monitored Baseline
-        </div>
+    <section className="fs-card fs-graph" aria-label="Network topology">
+      <ul className="fs-legend fs-meta">
+        <li><span className="fs-swatch fs-swatch--confirmed" />Confirmed</li>
+        <li><span className="fs-swatch fs-swatch--candidate" />Candidate next step</li>
+        <li><span className="fs-swatch fs-swatch--projected" />Projected</li>
+        <li><span className="fs-swatch fs-swatch--baseline" />Baseline</li>
+      </ul>
+      <div className="fs-graph__canvas">
+        <ReactFlow
+          key={tall ? 'tall' : 'short'}
+          nodes={nodes}
+          edges={labelledEdges}
+          onEdgeMouseEnter={(_, edge) => setHoveredEdge(edge.id)}
+          onEdgeMouseLeave={() => setHoveredEdge(null)}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          fitView
+          fitViewOptions={fitViewOptions}
+          minZoom={0.3}
+          proOptions={{ hideAttribution: true }}
+          nodesDraggable={true}
+          elementsSelectable={true}
+        >
+          <Background gap={20} size={1} color="var(--fs-border-strong)" />
+          <Controls showInteractive={false} position="bottom-right" fitViewOptions={fitViewOptions} />
+        </ReactFlow>
       </div>
-
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        fitView
-        fitViewOptions={{ padding: 0.2 }}
-        proOptions={{ hideAttribution: true }}
-        nodesDraggable={true}
-        elementsSelectable={true}
-      >
-        <Background gap={18} size={1} color="var(--border-default)" />
-        <Controls showInteractive={false} position="bottom-right" />
-      </ReactFlow>
-    </div>
+    </section>
   );
 }

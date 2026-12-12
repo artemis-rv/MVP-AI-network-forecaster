@@ -1,12 +1,23 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { useAlertStore } from '@/store/alertStore';
 import { AlertDetails } from './AlertDetails';
 
 export function AlertDetailsDrawer() {
   const { selectedAlertId, alerts, selectAlert, acknowledgeAlert, resolveAlert, reopenAlert, updateAlert } = useAlertStore();
-  
+
   const alert = alerts.find(a => a.id === selectedAlertId);
+  const isOpen = Boolean(alert && selectedAlertId);
+  const drawerRef = useRef<HTMLElement>(null);
+
+  // aria-modal dialog: move focus into the drawer when it opens and hand it back when it closes,
+  // so keyboard users who open an alert with Enter land in the drawer (and return to their row).
+  useEffect(() => {
+    if (!isOpen) return;
+    const previous = document.activeElement as HTMLElement | null;
+    drawerRef.current?.focus();
+    return () => { if (previous && previous.isConnected) previous.focus(); };
+  }, [isOpen]);
 
   // Close on Escape key
   useEffect(() => {
@@ -22,46 +33,33 @@ export function AlertDetailsDrawer() {
   return (
     <>
       {/* Backdrop */}
-      <div 
-        style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.3)',
-          zIndex: 998, backdropFilter: 'blur(2px)'
-        }}
-        onClick={() => selectAlert(null)}
-      />
-      
-      {/* Drawer */}
-      <div 
-        style={{
-          position: 'fixed', top: 0, right: 0, bottom: 0,
-          width: '100%', maxWidth: 450, background: 'var(--bg-card)',
-          boxShadow: 'var(--shadow-lg)', zIndex: 999,
-          display: 'flex', flexDirection: 'column',
-          transform: 'translateX(0)',
-          transition: 'transform 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
-          animation: 'slideInRight 0.3s ease both'
-        }}
-      >
-        <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>Alert Details</h3>
-          <button 
+      <div className="at-backdrop" onClick={() => selectAlert(null)} />
+
+      {/* Drawer (440px) */}
+      <aside ref={drawerRef} tabIndex={-1} className="at-drawer" role="dialog" aria-modal="true" aria-label={`Alert details: ${alert.title}`}>
+        <div className="at-drawer__bar">
+          <span className="at-drawer__bar-label">Alert details</span>
+          <button
+            type="button"
+            className="at-btn at-btn--ghost at-btn--sm"
             onClick={() => selectAlert(null)}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+            aria-label="Close alert details"
+            title="Close (Esc)"
           >
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
-        
-        <div style={{ flex: 1, overflowY: 'auto', padding: '20px' }}>
-          <AlertDetails 
-            alert={alert} 
+
+        <div className="at-drawer__content">
+          <AlertDetails
+            alert={alert}
             onAcknowledge={acknowledgeAlert}
             onResolve={resolveAlert}
             onReopen={reopenAlert}
             onUpdateStatus={(id, status) => updateAlert(id, { status })}
           />
         </div>
-      </div>
+      </aside>
     </>
   );
 }

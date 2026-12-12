@@ -6,33 +6,30 @@ interface KpiCardProps {
   label: string;
   value: number | string;
   comparison: string;
-  color: 'critical' | 'warning' | 'primary' | 'secondary' | 'live';
   icon: ReactNode;
-  delay?: number;
   hoverDetails?: KpiHoverDetails;
-  popoverAlign?: 'left' | 'right';
   onClick?: () => void;
 }
 
-const colorMap = {
-  critical: { bg: 'rgba(239,68,68,0.1)', icon: 'var(--color-critical)', badge: 'var(--color-critical-light)', text: 'var(--color-critical)' },
-  warning:  { bg: 'rgba(245,158,11,0.1)', icon: 'var(--color-warning)', badge: 'var(--color-warning-light)', text: 'var(--color-warning)' },
-  primary:  { bg: 'rgba(99,102,241,0.1)', icon: 'var(--primary)', badge: 'var(--primary-light)', text: 'var(--primary)' },
-  secondary:{ bg: 'rgba(6,182,212,0.1)', icon: 'var(--secondary)', badge: 'var(--secondary-light)', text: 'var(--secondary)' },
-  live:     { bg: 'rgba(16,185,129,0.1)', icon: 'var(--color-live)', badge: 'var(--color-live-light)', text: 'var(--color-live)' },
+// Dot colour for highlighted tooltip rows; the value text itself stays high-contrast.
+const DOT: Record<string, string> = {
+  critical: 'var(--sd-critical)',
+  warning: 'var(--sd-high)',
+  live: 'var(--sd-low)',
+  primary: 'var(--sd-accent)',
 };
+
+// Longer than any figure or IPv4 address shown in the tooltips
+const LONG_VALUE = 16;
 
 export function KpiCard({
   label,
   value,
   comparison,
-  color,
   icon,
-  delay = 0,
   hoverDetails,
   onClick,
 }: KpiCardProps) {
-  const [cardHovered, setCardHovered] = useState(false);
   const [timelineHovered, setTimelineHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [mousePos, setMousePos] = useState<{ x: number; y: number } | null>(null);
@@ -41,7 +38,6 @@ export function KpiCard({
   const timelineRef = useRef<HTMLDivElement>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const c = colorMap[color];
   const textValue = typeof value === 'string' && value.length > 6;
   const isTooltipActive = timelineHovered || focused;
 
@@ -103,22 +99,16 @@ export function KpiCard({
     }
 
     let calculatedTop = y - tooltipHeight - 12;
-    let isDownwardDirection = false;
 
     if (calculatedTop < margin) {
       calculatedTop = y + 16;
-      isDownwardDirection = true;
     }
 
     // Clamp coordinates strictly within viewport bounds
     const finalLeft = Math.max(margin, Math.min(calculatedLeft, window.innerWidth - tooltipWidth - margin));
     const finalTop = Math.max(margin, Math.min(calculatedTop, window.innerHeight - tooltipHeight - margin));
 
-    return {
-      top: finalTop,
-      left: finalLeft,
-      isDownwardDirection,
-    };
+    return { top: finalTop, left: finalLeft };
   };
 
   const coords = isTooltipActive ? getTooltipCoords() : null;
@@ -127,32 +117,12 @@ export function KpiCard({
   return (
     <div
       ref={cardRef}
-      className="animate-fade-in-up"
+      className="sd-card sd-kpi"
       tabIndex={0}
       role="button"
       aria-label={`${label}: ${value}. ${comparison}`}
       aria-expanded={isTooltipActive}
       aria-describedby={effectiveHoverDetails ? tooltipId : undefined}
-      style={{
-        position: 'relative',
-        background: 'var(--bg-card)',
-        borderRadius: 'var(--radius-lg)',
-        padding: '14px 16px',
-        border: cardHovered ? `1px solid ${c.icon}` : '1px solid var(--border-default)',
-        boxShadow: cardHovered ? 'var(--shadow-card-hover)' : 'var(--shadow-sm)',
-        transition: 'border-color var(--transition-base), box-shadow var(--transition-base), transform var(--transition-base)',
-        transform: cardHovered ? 'translateY(-2px)' : 'none',
-        cursor: onClick ? 'pointer' : 'default',
-        animationDelay: `${delay}ms`,
-        display: 'flex',
-        alignItems: 'center',
-        gap: 14,
-        minWidth: 0,
-        outline: focused ? `2px solid ${c.icon}` : 'none',
-        outlineOffset: '2px',
-      }}
-      onMouseEnter={() => setCardHovered(true)}
-      onMouseLeave={() => setCardHovered(false)}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       onKeyDown={(e) => {
@@ -168,140 +138,33 @@ export function KpiCard({
       }}
       onClick={onClick}
     >
-      {/* Icon · label / big value / caption — the value is never repeated in the caption */}
-      <div
-        style={{
-          width: 40, height: 40, flexShrink: 0, borderRadius: 10, background: c.bg,
-          display: 'flex', alignItems: 'center', justifyContent: 'center', color: c.icon,
-        }}
-      >
-        {icon}
-      </div>
-      <div ref={timelineRef} style={{ flex: 1, minWidth: 0 }}
+      {/* Label / value / caption — the value is never repeated in the caption */}
+      <div ref={timelineRef} style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}
         onMouseEnter={handleTimelineMouseEnter}
         onMouseMove={handleTimelineMouseMove}
         onMouseLeave={handleTimelineMouseLeave}
       >
-        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {label}
-        </div>
-        <div
-          style={{
-            fontSize: textValue ? 17 : 28,
-            fontWeight: 800,
-            color: textValue ? c.text : 'var(--text-primary)',
-            lineHeight: 1.15,
-            letterSpacing: textValue ? '-0.3px' : '-1px',
-            margin: '3px 0 2px',
-            // Numbers stay on one line; names (a tactic) may wrap to two lines rather than be cut off
-            ...(textValue
-              ? { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' as const, overflow: 'hidden' }
-              : { whiteSpace: 'nowrap' as const, overflow: 'hidden', textOverflow: 'ellipsis' }),
-          }}
-          title={String(value)}
-        >
-          {value}
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={comparison}>
-          {comparison}
-        </div>
+        <div className="sd-kpi-label">{icon}{label}</div>
+        <div className="sd-kpi-value" data-text={textValue}>{value}</div>
+        <div className="sd-kpi-caption">{comparison}</div>
       </div>
 
-      {/* Dynamic Cursor-Following Tooltip Rendered Via Portal */}
+      {/* Cursor-following details, rendered in a portal */}
       {isTooltipActive && effectiveHoverDetails && coords && createPortal(
-        <div
-          style={{
-            position: 'fixed',
-            top: coords.top,
-            left: coords.left,
-            zIndex: 9999,
-            width: 230,
-            pointerEvents: 'none',
-            transition: 'top 60ms linear, left 60ms linear',
-          }}
-        >
-          <div
-            id={tooltipId}
-            role="tooltip"
-            aria-label={`${effectiveHoverDetails.title} details`}
-            style={{
-              position: 'relative',
-              background: 'var(--bg-card)',
-              border: '1px solid var(--border-default)',
-              borderRadius: 'var(--radius-lg)',
-              boxShadow: '0 10px 25px -5px rgba(15, 23, 42, 0.2), 0 4px 10px -2px rgba(15, 23, 42, 0.1)',
-              padding: '10px 12px',
-              backdropFilter: 'blur(8px)',
-            }}
-          >
-            {/* Caret indicator pointing towards cursor */}
-            <div
-              style={{
-                position: 'absolute',
-                width: 7,
-                height: 7,
-                background: 'var(--bg-card)',
-                transform: 'rotate(45deg)',
-                ...(coords.isDownwardDirection
-                  ? { top: -4, left: 16, borderLeft: '1px solid var(--border-default)', borderTop: '1px solid var(--border-default)' }
-                  : { bottom: -4, left: 16, borderRight: '1px solid var(--border-default)', borderBottom: '1px solid var(--border-default)' }),
-              }}
-            />
-
-            {/* Compact Metric Rows */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              {effectiveHoverDetails.items.map((item, idx) => {
-                let valColor = 'var(--text-primary)';
-                let valWeight = 600;
-
-                if (item.highlight === 'critical') {
-                  valColor = 'var(--color-critical)';
-                  valWeight = 700;
-                } else if (item.highlight === 'warning') {
-                  valColor = 'var(--color-warning)';
-                  valWeight = 700;
-                } else if (item.highlight === 'live') {
-                  valColor = 'var(--color-live)';
-                  valWeight = 700;
-                } else if (item.highlight === 'primary') {
-                  valColor = 'var(--primary)';
-                  valWeight = 700;
-                } else if (item.highlight === 'muted') {
-                  valColor = 'var(--text-muted)';
-                  valWeight = 500;
-                }
-
-                return (
-                  <div
-                    key={idx}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      fontSize: 11,
-                      gap: 10,
-                      lineHeight: '1.35',
-                    }}
-                  >
-                    <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>
-                      {item.label}
-                    </span>
-                    <span
-                      style={{
-                        color: valColor,
-                        fontWeight: valWeight,
-                        textAlign: 'right',
-                        fontFamily: typeof item.value === 'number' || (typeof item.value === 'string' && /^\d/.test(item.value)) ? 'var(--font-mono)' : 'inherit',
-                        wordBreak: 'break-word',
-                        maxWidth: '130px',
-                      }}
-                    >
-                      {item.value}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+        <div className="soc-tooltip" style={{ top: coords.top, left: coords.left }}>
+          <div id={tooltipId} role="tooltip" aria-label={`${effectiveHoverDetails.title} details`} className="sd-tooltip-box">
+            {effectiveHoverDetails.items.map((item, idx) => (
+              <div key={idx} className="sd-tooltip-row">
+                <span>{item.label}</span>
+                {/* Figures and addresses stay on one line; only long text such as an alert title wraps */}
+                <span className={String(item.value).length > LONG_VALUE ? 'sd-num sd-tooltip-long' : 'sd-num'}>
+                  {item.highlight && DOT[item.highlight] && (
+                    <span className="sd-dot" style={{ '--dot': DOT[item.highlight] } as React.CSSProperties} />
+                  )}
+                  {item.value}
+                </span>
+              </div>
+            ))}
           </div>
         </div>,
         document.body
@@ -309,5 +172,3 @@ export function KpiCard({
     </div>
   );
 }
-
-

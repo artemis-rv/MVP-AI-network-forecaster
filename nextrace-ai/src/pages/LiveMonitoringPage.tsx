@@ -16,15 +16,16 @@ import { apiService } from '@/services/api';
 import { wsService } from '@/services/websocket';
 import type { DemoMode, WindowSecs } from '@/types/live';
 import { significantActivities, type GroupedActivity } from '@/lib/activityGrouping';
-import { ActivityList } from '@/components/activity/ActivityList';
+import { LiveActivityTable } from '@/components/activity/LiveActivityTable';
 import { useFocusParam } from '@/hooks/useFocusParam';
+import '@/components/activity/liveMonitoring.css';
 
 
 const WINDOW_OPTIONS: WindowSecs[] = [5, 10, 15, 30, 60];
 
-const MODE_STYLE: Record<DemoMode, { label: string; color: string; bg: string }> = {
-  benign:     { label: 'Benign Traffic',    color: 'var(--color-live)',     bg: 'var(--color-live-light)' },
-  suspicious: { label: 'Suspicious Demo',   color: 'var(--color-critical)', bg: 'var(--color-critical-light)' },
+const MODE_LABEL: Record<DemoMode, string> = {
+  benign: 'Benign Traffic',
+  suspicious: 'Suspicious Demo',
 };
 
 /* LIVE NETWORK ACTIVITY CHART — disabled for now; uncomment to restore.
@@ -69,6 +70,13 @@ export function LiveMonitoringPage() {
   const grouped = useMemo(() => significantActivities(activities), [activities]);
   const modes: DemoMode[] = ['benign', 'suspicious'];
   const alertCount = grouped.reduce((n, a) => n + a.alertIds.length, 0);
+  const criticalCount = grouped.filter(a => a.severity === 'CRITICAL').length;
+  const urgentCount = criticalCount + grouped.filter(a => a.severity === 'HIGH').length;
+  // The newest of the most severe rows, which may sit below the fold behind newer, lesser ones.
+  const topSeverity = criticalCount > 0 ? 'CRITICAL' : 'HIGH';
+  const mostUrgent = grouped
+    .filter(a => a.severity === topSeverity)
+    .sort((a, b) => b.firstSeen - a.firstSeen || a.id.localeCompare(b.id))[0];
 
   // Deep link (?focus=ACT-0003) and timeline "Show in activity list" → exact row, highlighted
   const [highlight, setHighlight] = useState<{ id: string; key: string | number } | null>(null);
@@ -238,169 +246,171 @@ export function LiveMonitoringPage() {
     }
   }
 
+  const connection = !isRunning ? 'stopped' : wsConnected ? 'live' : 'reconnecting';
+  const statusLabel = { live: 'Live', reconnecting: 'Reconnecting', stopped: 'Stopped' }[connection];
+
+  // Packet totals on screen. The backend zeroes its counters on stop and, while running, reports them only
+  // every so often; the store counts each batch received. Use the store after a stop or when it is ahead.
+  const fromStore = isRunning
+    ? trafficSummary.total >= (session?.packet_count ?? 0)
+    : trafficSummary.total > 0;
+  const counts = fromStore
+    ? trafficSummary
+    : session && { total: session.packet_count, suspicious: session.suspicious_count, benign: session.benign_count };
+
+  // Suspicious packets can arrive without any one group reaching the threshold for a row.
+  const belowThreshold = grouped.length === 0 && trafficSummary.suspicious > 0;
+  const suspiciousSeen = `${trafficSummary.suspicious.toLocaleString()} suspicious packet${trafficSummary.suspicious === 1 ? '' : 's'}`;
+
+  // What the table says when it has no rows: no session yet, watching, or stopped.
+  const empty = isRunning
+    ? belowThreshold
+      ? {
+          title: 'No activity has met the reporting threshold',
+          body: `${suspiciousSeen} seen so far, too few in any one group to list.`,
+        }
+      : {
+          title: 'Nothing suspicious yet',
+          body: `Monitoring in ${session?.window_seconds ?? windowSeconds}-second windows. ${(counts?.total ?? 0).toLocaleString()} packets observed so far.`,
+        }
+    : trafficSummary.total > 0
+      ? {
+          title: 'Session stopped',
+          body: belowThreshold
+            ? `${suspiciousSeen} seen, too few in any one group to list as an activity.`
+            : `No suspicious activity was grouped from ${trafficSummary.total.toLocaleString()} packets.`,
+        }
+      : {
+          title: 'No session data',
+          body: backendAvailable
+            ? 'Choose a traffic mode and temporal window, then start the live demo. Suspicious traffic is grouped into activities here.'
+            : 'The live demo can be started once the backend is reachable.',
+        };
+
   return (
-    <div className="page-fit">
-      {/* ── Page Header ── */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, paddingBottom: 16, borderBottom: '1px solid var(--border-subtle)', flexShrink: 0 }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
-            <h1 style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.5px' }}>
-              Live Monitoring
-            </h1>
-            <StatusBadge running={isRunning} wsConnected={wsConnected} />
-          </div>
-          <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-            Real-time demo traffic stream · Temporal aggregation · Feature engineering
-          </p>
+    <div className="page-fit soc-live">
+      {/* ── Page header and run controls ── */}
+      <header className="lm-header">
+        <div className="lm-heading">
+          <h1 className="lm-title">Live Monitoring</h1>
+          <span className={`lm-status lm-status--${connection}`} role="status">
+            <span className="lm-status__dot" aria-hidden="true" />
+            {statusLabel}
+          </span>
+          <p className="lm-subtitle">Demo traffic, grouped into detected activities</p>
+        </div>
+
+        {/* Start / Stop */}
+        <div data-tour="live-controls" className="lm-actions">
+          {!isRunning ? (
+            <button
+              type="button"
+              className="lm-btn lm-btn--primary"
+              onClick={handleStart}
+              disabled={starting || !backendAvailable}
+            >
+              {starting ? 'Starting…' : <><Play size={14} /> Start Live Demo</>}
+            </button>
+          ) : (
+            <button type="button" className="lm-btn" onClick={handleStop} disabled={stopping}>
+              {stopping ? 'Stopping…' : <><Square size={14} /> Stop</>}
+            </button>
+          )}
+          <button type="button" className="lm-btn" onClick={handleReset} title="Reset Entities & Session">
+            <RotateCcw size={14} /> Reset
+          </button>
         </div>
         {/* Simulated demo traffic — not real network telemetry. */}
+      </header>
+
+      {/* ── Capture settings ── */}
+      <div className="lm-settings" title={isRunning ? 'Stop the session to change these settings' : undefined}>
+        <div className="lm-setting">
+          <span className="lm-setting__label" id="lm-mode-label">Traffic mode</span>
+          <div className="lm-segment" role="group" aria-labelledby="lm-mode-label">
+            {modes.map(m => (
+              <button key={m} type="button" aria-pressed={mode === m} disabled={isRunning} onClick={() => setMode(m)}>
+                {m === 'suspicious' ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
+                {MODE_LABEL[m]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="lm-setting">
+          <span className="lm-setting__label" id="lm-window-label">Temporal window</span>
+          <div className="lm-segment" role="group" aria-labelledby="lm-window-label">
+            {WINDOW_OPTIONS.map(w => (
+              <button key={w} type="button" aria-pressed={windowSeconds === w} disabled={isRunning} onClick={() => setWindowSeconds(w)}>
+                {w}s
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16, paddingTop: 16, flex: 1, minHeight: 0 }}>
-        {/* ── Backend unavailable warning ── */}
-        {!backendAvailable && (
-          <div style={{ background: 'var(--color-critical-light)', border: '1px solid var(--color-critical)', borderRadius: 12, padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-              <WifiOff size={18} color="var(--color-critical)" />
-              <div>
-                <div style={{ fontWeight: 700, color: 'var(--color-critical)', fontSize: 13 }}>Backend unavailable</div>
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-                  Unable to connect to live demo backend at {import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'}.
-                </div>
-              </div>
-            </div>
-            <button onClick={handleRetry} style={btnStyle('primary')}>
-              <RefreshCw size={13} /> Retry
-            </button>
-          </div>
-        )}
-
-        {/* ── Control Panel ── */}
-        <div style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-sm)', padding: '18px 20px', flexShrink: 0 }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'flex-end' }}>
-
-            {/* Traffic Mode */}
+      {/* ── Backend unavailable warning ── */}
+      {!backendAvailable && (
+        <div className="lm-offline">
+          <div className="lm-offline__body">
+            <WifiOff size={18} className="lm-offline__icon" />
             <div>
-              <div style={labelStyle}>Traffic Mode</div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                {modes.map(m => (
-                  <button
-                    key={m}
-                    disabled={isRunning}
-                    onClick={() => setMode(m)}
-                    style={{
-                      padding: '8px 16px', borderRadius: 8, border: '1px solid',
-                      fontSize: 13, fontWeight: 600, cursor: isRunning ? 'not-allowed' : 'pointer',
-                      borderColor: mode === m ? MODE_STYLE[m].color : 'var(--border-default)',
-                      background: mode === m ? MODE_STYLE[m].bg : 'var(--bg-card)',
-                      color: mode === m ? MODE_STYLE[m].color : 'var(--text-secondary)',
-                      opacity: isRunning ? 0.6 : 1,
-                      transition: 'all var(--transition-fast)',
-                    }}
-                  >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      {m === 'suspicious' ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
-                      {MODE_STYLE[m].label}
-                    </span>
-                  </button>
-                ))}
+              <div className="lm-offline__title">Backend unavailable</div>
+              <div className="lm-offline__text">
+                Unable to connect to live demo backend at {import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'}.
               </div>
-            </div>
-
-            {/* Temporal Window */}
-            <div>
-              <div style={labelStyle}>Temporal Window</div>
-              <div style={{ display: 'flex', gap: 4 }}>
-                {WINDOW_OPTIONS.map(w => (
-                  <button
-                    key={w}
-                    disabled={isRunning}
-                    onClick={() => setWindowSeconds(w)}
-                    style={{
-                      padding: '6px 10px', borderRadius: 6, border: '1px solid', fontSize: 12, fontWeight: 600,
-                      cursor: isRunning ? 'not-allowed' : 'pointer',
-                      borderColor: windowSeconds === w ? 'var(--primary)' : 'var(--border-default)',
-                      background: windowSeconds === w ? 'var(--primary-light)' : 'var(--bg-card)',
-                      color: windowSeconds === w ? 'var(--primary)' : 'var(--text-muted)',
-                      opacity: isRunning ? 0.6 : 1,
-                      transition: 'all var(--transition-fast)',
-                    }}
-                  >
-                    {w}s
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div style={{ flex: 1 }} />
-
-            {/* Start / Stop */}
-            <div data-tour="live-controls" style={{ display: 'flex', gap: 8 }}>
-              {!isRunning ? (
-                <button
-                  onClick={handleStart}
-                  disabled={starting || !backendAvailable}
-                  style={{
-                    ...btnStyle('live'),
-                    opacity: (starting || !backendAvailable) ? 0.5 : 1,
-                    cursor: (starting || !backendAvailable) ? 'not-allowed' : 'pointer',
-                  }}
-                >
-                  {starting
-                    ? <><Spinner /> Starting…</>
-                    : <><Play size={14} /> Start Live Demo</>
-                  }
-                </button>
-              ) : (
-                <button
-                  onClick={handleStop}
-                  disabled={stopping}
-                  style={{ ...btnStyle('critical'), opacity: stopping ? 0.5 : 1 }}
-                >
-                  {stopping ? <><Spinner /> Stopping…</> : <><Square size={14} /> Stop</>}
-                </button>
-              )}
-              <button onClick={handleReset} style={btnStyle('ghost-sm')} title="Reset Entities & Session">
-                <RotateCcw size={14} /> Reset
-              </button>
             </div>
           </div>
-
-          {/* Session stats */}
-          {session && (
-            <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--border-subtle)', display: 'flex', gap: 24, flexWrap: 'wrap' }}>
-              <StatChip label="Session" value={runId ?? session.session_id} mono />
-              <StatChip label="Packets" value={session.packet_count.toLocaleString()} />
-              <StatChip label="Benign" value={session.benign_count.toLocaleString()} color="var(--color-live)" />
-              <StatChip label="Suspicious" value={session.suspicious_count.toLocaleString()} color="var(--color-critical)" />
-              <StatChip label="Entities" value={session.active_entities.length.toString()} />
-              <StatChip label="Window" value={`${session.window_seconds}s`} />
-            </div>
-          )}
+          <button type="button" className="lm-btn" onClick={handleRetry}>
+            <RefreshCw size={14} /> Retry
+          </button>
         </div>
+      )}
 
-        {/* ── Grouped activities ── */}
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-          <div data-tour="live-activities" style={{ ...panelStyle, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 20px', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap', gap: 8 }}>
-              <div>
-                <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>Detected Activities</h3>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                  {trafficSummary.suspicious.toLocaleString()} suspicious packets grouped into {grouped.length} activit{grouped.length === 1 ? 'y' : 'ies'} · {alertCount} alert{alertCount === 1 ? '' : 's'}
-                </div>
-              </div>
-              {isRunning && <PulseDot color="var(--color-live)" label="LIVE" />}
-            </div>
-            <ActivityList
-              activities={grouped}
-              live
-              onSelect={a => navigate(investigateHref(a))}
-              highlight={highlight}
-              fill
-              emptyText={isRunning ? 'No suspicious activity grouped yet.' : 'Start a live session to group suspicious traffic into activities.'}
-            />
-          </div>
+      {/* ── Session summary ── */}
+      <section className="lm-card lm-summary" aria-label="Session summary">
+        <div className="lm-keys">
+          <KeyNumber
+            label="High or critical"
+            value={urgentCount}
+            tone={criticalCount > 0 ? 'critical' : urgentCount > 0 ? 'high' : undefined}
+            onShow={mostUrgent ? () => setHighlight({ id: mostUrgent.id, key: Date.now() }) : undefined}
+            showTitle={`Show the newest ${topSeverity.toLowerCase()} activity`}
+          />
+          <KeyNumber label="Activities" value={grouped.length} />
+          <KeyNumber label="Alerts" value={alertCount} />
         </div>
+        <dl className="lm-meta">
+          <Stat label="Packets" value={counts?.total.toLocaleString()} />
+          <Stat label="Suspicious" value={counts?.suspicious.toLocaleString()} />
+          <Stat label="Benign" value={counts?.benign.toLocaleString()} />
+          {/* The entity list is cleared on stop, so a stopped run has no figure to show. */}
+          <Stat label="Entities" value={!isRunning && trafficSummary.total > 0 ? undefined : session?.active_entities.length.toString()} />
+          <Stat label="Window" value={session ? `${session.window_seconds}s` : undefined} />
+          <Stat label="Session" value={session ? runId ?? session.session_id : undefined} title={session ? runId ?? session.session_id : undefined} />
+        </dl>
+      </section>
+
+      {/* ── Grouped activities ── */}
+      <section data-tour="live-activities" className="lm-card lm-panel">
+        <div className="lm-panel__head">
+          <h2 className="lm-section-title">Detected Activities</h2>
+          <span className="lm-panel__meta">
+            {belowThreshold
+              ? `${suspiciousSeen} · no activity has met the reporting threshold`
+              : `${trafficSummary.suspicious.toLocaleString()} suspicious packets grouped into ${grouped.length} activit${grouped.length === 1 ? 'y' : 'ies'} · newest first`}
+          </span>
+        </div>
+        {/* Keyed by run: a new session starts with nothing expanded and no held scroll position. */}
+        <LiveActivityTable
+          key={runId ?? 'none'}
+          activities={grouped}
+          running={isRunning}
+          onSelect={a => navigate(investigateHref(a))}
+          highlight={highlight}
+          emptyTitle={empty.title}
+          emptyBody={empty.body}
+        />
+      </section>
 
         {/* LIVE NETWORK ACTIVITY CHART — disabled for now; uncomment to restore.
                 <div style={{ flexShrink: 0 }}>
@@ -408,7 +418,7 @@ export function LiveMonitoringPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>Live Network Activity</h3>
-                {isRunning && <PulseDot color="var(--color-live)" label="LIVE" />}
+                {isRunning && <span>LIVE</span>}
                 {!isRunning && <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', border: '1px solid var(--border-default)', padding: '2px 6px', borderRadius: 4 }}>STOPPED</span>}
                 <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--primary)', background: 'var(--primary-light)', padding: '2px 6px', borderRadius: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
                   <Activity size={10} /> Synthetic data
@@ -469,63 +479,39 @@ export function LiveMonitoringPage() {
           </div>
         </div>
         */}
-      </div>
 
       {/* Traffic comes from the live demo generator (synthetic packets). */}
     </div>
   );
 }
 
-const panelStyle: React.CSSProperties = {
-  background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-default)',
-  boxShadow: 'var(--shadow-sm)', overflow: 'hidden', minWidth: 0,
-};
-
 // ─── Sub-components ────────────────────────────────────────────────────────────
 
-function StatusBadge({ running, wsConnected }: { running: boolean; wsConnected: boolean }) {
-  if (running && wsConnected)
-    return <PulseDot color="var(--color-live)" label="LIVE" />;
-  if (running && !wsConnected)
-    return <PulseDot color="var(--color-warning)" label="RECONNECTING" />;
-  return (
-    <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 10px', borderRadius: 999, border: '1px solid var(--border-default)', color: 'var(--text-muted)', background: 'var(--bg-input)' }}>
-      ● STOPPED
-    </span>
+function KeyNumber({ label, value, tone, onShow, showTitle }: {
+  label: string;
+  value: number;
+  tone?: 'critical' | 'high';
+  /** Makes the figure a button that leads to the rows it counts. */
+  onShow?: () => void;
+  showTitle?: string;
+}) {
+  const figure = (
+    <>
+      <span className="lm-key__label">{label}</span>
+      <span className={`lm-key__value${tone ? ` lm-key__value--${tone}` : ''}`}>{value.toLocaleString()}</span>
+    </>
   );
+  return onShow
+    ? <button type="button" className="lm-key lm-key--link" onClick={onShow} title={showTitle}>{figure}</button>
+    : <div className="lm-key">{figure}</div>;
 }
 
-function PulseDot({ color, label }: { color: string; label: string }) {
-  return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 10, fontWeight: 700, padding: '2px 10px', borderRadius: 999, border: `1px solid color-mix(in srgb, ${color} 35%, transparent)`, background: `color-mix(in srgb, ${color} 10%, transparent)`, color }}>
-      <span className="live-dot" style={{ width: 6, height: 6, background: color }} />
-      {label}
-    </span>
-  );
-}
-
-function StatChip({ label, value, color, mono }: { label: string; value: string; color?: string; mono?: boolean }) {
+/** A session figure; shows a dash until the backend has reported a session. */
+function Stat({ label, value, title }: { label: string; value?: string; title?: string }) {
   return (
     <div>
-      <div style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 500, marginBottom: 2 }}>{label}</div>
-      <div style={{ fontSize: 13, fontWeight: 700, color: color ?? 'var(--text-primary)', fontFamily: mono ? 'var(--font-mono)' : 'var(--font-sans)' }}>{value}</div>
+      <dt>{label}</dt>
+      <dd title={title}>{value ?? '—'}</dd>
     </div>
   );
-}
-
-function Spinner() {
-  return <span style={{ display: 'inline-block', width: 12, height: 12, border: '2px solid currentColor', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.7s linear infinite' }} />;
-}
-
-// ─── Style helpers ─────────────────────────────────────────────────────────────
-const labelStyle: React.CSSProperties = { fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 6 };
-
-function btnStyle(variant: string): React.CSSProperties {
-  const base: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 16px', borderRadius: 8, border: '1px solid', fontSize: 13, fontWeight: 600, cursor: 'pointer', transition: 'all var(--transition-fast)', fontFamily: 'var(--font-sans)' };
-  if (variant === 'live') return { ...base, background: 'var(--color-live)', color: 'white', borderColor: 'transparent' };
-  if (variant === 'critical') return { ...base, background: 'var(--color-critical)', color: 'white', borderColor: 'transparent' };
-  if (variant === 'primary') return { ...base, background: 'var(--primary)', color: 'white', borderColor: 'transparent' };
-  if (variant === 'secondary-sm') return { ...base, padding: '5px 12px', fontSize: 12, background: 'var(--primary-light)', color: 'var(--primary)', borderColor: 'var(--primary)' };
-  if (variant === 'ghost-sm') return { ...base, padding: '5px 12px', fontSize: 12, background: 'var(--bg-card)', color: 'var(--text-secondary)', borderColor: 'var(--border-default)' };
-  return base;
 }

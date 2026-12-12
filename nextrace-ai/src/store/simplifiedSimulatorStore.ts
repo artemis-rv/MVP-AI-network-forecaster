@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { useLiveStore } from '@/store/liveStore';
+import { assetRole, isInternalIp } from '@/lib/socPlaybook';
 
 export interface TopologyNode {
   id: string;
@@ -257,6 +258,11 @@ export function getMitreDetails(target: TopologyNode, _source?: TopologyNode): M
   };
 }
 
+function isUnicastHost(ip: string): boolean {
+  // 224-255 = multicast and limited broadcast; .255 = subnet broadcast on the /24 networks we capture
+  return !/^(2(2[4-9]|[34]\d|5[0-5]))\./.test(ip) && !/\.255$/.test(ip) && ip !== '0.0.0.0' && !/^ff/i.test(ip);
+}
+
 function calculatePriority(target: TopologyNode): number {
   let score = target.baseRisk;
   if (target.criticality === 'Critical') score += 50;
@@ -453,8 +459,10 @@ export const useSimplifiedSimulatorStore = create<SimplifiedSimulatorStore>((set
     projectedPlan: [],
 
     captureSnapshot: () => {
-      const liveNodes = useLiveStore.getState().liveNodes;
-      const liveEdges = useLiveStore.getState().liveEdges;
+      // Broadcast and multicast addresses are not hosts, so they can never be attack targets.
+      const liveNodes = useLiveStore.getState().liveNodes.filter(n => isUnicastHost(n.ip));
+      const hostIds = new Set(liveNodes.map(n => n.id || n.ip));
+      const liveEdges = useLiveStore.getState().liveEdges.filter(e => hostIds.has(e.from) && hostIds.has(e.to));
 
       let snapshotNodes = [...DEFAULT_ENTERPRISE_NODES];
       let snapshotEdges = [...DEFAULT_ENTERPRISE_EDGES];
@@ -470,11 +478,29 @@ export const useSimplifiedSimulatorStore = create<SimplifiedSimulatorStore>((set
           let criticality: 'Low' | 'Medium' | 'High' | 'Critical' = 'Medium';
           let baseRisk = 40;
 
-          if (type === 'suspicious') {
+          // Internal or external comes from the address, not from the suspicious flag: a
+          // compromised internal host must not be drawn as a threat actor on the internet.
+          const internal = isInternalIp(n.ip);
+          // A named role ("Employee desktop", "Domain controller") beats the address heuristic
+          const hostName = (n.label || n.ip).replace(/ \(suspicious\)$/, '');
+          const namedServer = /server|controller|database/i.test(hostName);
+          const namedEndpoint = /desktop|workstation|laptop/i.test(hostName);
+          const category: TopologyNode['category'] = !internal
+            ? (type === 'suspicious' ? 'suspicious' : 'external')
+            : namedServer || (!namedEndpoint && (type === 'server' || assetRole(n.ip) === 'Server')) ? 'server' : 'workstation';
+
+          if (category === 'suspicious') {
             role = 'External Threat Actor';
             os = 'Kali Linux';
+            ports = 'Unknown';
             baseRisk = 20;
-          } else if (type === 'server') {
+          } else if (category === 'external') {
+            role = 'External Host';
+            os = 'Unknown';
+            ports = 'Unknown';
+            criticality = 'Low';
+            baseRisk = 20;
+          } else if (category === 'server') {
             role = 'Enterprise Server';
             ports = '80, 443, 8080, 22';
             vulns = ['CVE-2021-44228'];
@@ -491,10 +517,10 @@ export const useSimplifiedSimulatorStore = create<SimplifiedSimulatorStore>((set
           return {
             id: n.id || n.ip,
             ip: n.ip,
-            name: n.label || n.ip,
+            name: hostName,
             role,
-            category: (type === 'suspicious' ? 'suspicious' : type === 'server' ? 'server' : 'workstation') as any,
-            zone: type === 'suspicious' ? 'Internet' : 'Internal LAN',
+            category,
+            zone: internal ? 'Internal LAN' : 'Internet',
             os,
             ports,
             vulnerabilities: vulns,
@@ -530,7 +556,7 @@ export const useSimplifiedSimulatorStore = create<SimplifiedSimulatorStore>((set
         if (e.isObservedAttack) {
           initialCompromised.add(e.source);
           initialCompromised.add(e.target);
-          latestVictim = e.target;
+          if (snapshotNodes.find(n => n.id === e.target)?.zone !== 'Internet') latestVictim = e.target;
         }
       });
 
@@ -543,7 +569,8 @@ export const useSimplifiedSimulatorStore = create<SimplifiedSimulatorStore>((set
       const candidates = computeCandidates(initialCompromised, snapshotNodes, snapshotEdges, 0);
       const plan = computeProjectedPlan(get().k, initialCompromised, snapshotNodes, snapshotEdges);
 
-      const sourceNode = snapshotNodes.find(n => initialCompromised.has(n.id)) || snapshotNodes[0];
+      const sourceNode = snapshotNodes.find(n => n.category === 'suspicious' && initialCompromised.has(n.id))
+        || snapshotNodes.find(n => initialCompromised.has(n.id)) || snapshotNodes[0];
       const targetNode = snapshotNodes.find(n => n.id === latestVictim) || (snapshotNodes.length > 1 ? snapshotNodes[1] : snapshotNodes[0]);
       const mitre = (targetNode && sourceNode) ? getMitreDetails(targetNode, sourceNode) : null;
 
@@ -594,7 +621,7 @@ export const useSimplifiedSimulatorStore = create<SimplifiedSimulatorStore>((set
         if (e.isObservedAttack) {
           defaultCompromised.add(e.source);
           defaultCompromised.add(e.target);
-          latestVictim = e.target;
+          if (snapshotNodes.find(n => n.id === e.target)?.zone !== 'Internet') latestVictim = e.target;
         }
       });
 
@@ -607,7 +634,8 @@ export const useSimplifiedSimulatorStore = create<SimplifiedSimulatorStore>((set
       const candidates = computeCandidates(defaultCompromised, snapshotNodes, snapshotEdges, 0);
       const plan = computeProjectedPlan(k, defaultCompromised, snapshotNodes, snapshotEdges);
 
-      const sourceNode = snapshotNodes.find(n => defaultCompromised.has(n.id)) || snapshotNodes[0];
+      const sourceNode = snapshotNodes.find(n => n.category === 'suspicious' && defaultCompromised.has(n.id))
+        || snapshotNodes.find(n => defaultCompromised.has(n.id)) || snapshotNodes[0];
       const targetNode = snapshotNodes.find(n => n.id === latestVictim) || (snapshotNodes.length > 1 ? snapshotNodes[1] : snapshotNodes[0]);
       const mitre = (targetNode && sourceNode) ? getMitreDetails(targetNode, sourceNode) : null;
 
@@ -711,7 +739,14 @@ export const useSimplifiedSimulatorStore = create<SimplifiedSimulatorStore>((set
       const prevStepIdx = state.currentStep - 1;
       const newChain = state.attackChain.slice(0, prevStepIdx + 1);
 
+      // Seed with the observed initial compromise (as captureSnapshot / reset do), then replay steps.
       const rebuiltCompromised = new Set<string>();
+      state.snapshotEdges.forEach(e => {
+        if (e.isObservedAttack) {
+          rebuiltCompromised.add(e.source);
+          rebuiltCompromised.add(e.target);
+        }
+      });
       newChain.forEach(s => {
         rebuiltCompromised.add(s.sourceId);
         rebuiltCompromised.add(s.targetId);

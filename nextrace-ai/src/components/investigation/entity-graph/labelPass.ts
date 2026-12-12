@@ -6,7 +6,9 @@
 import * as THREE from 'three';
 import type { RenderLink, RenderNode } from './clusters.ts';
 import type { GraphCluster } from './types.ts';
-import { EDGE_COLOR, EDGE_LABEL, ROLE_COLOR, THREAT_COLOR, ZONE_COLOR } from './palette.ts';
+import { EDGE_COLOR, EDGE_LABEL, ROLE_COLOR } from './palette.ts';
+
+const ZONE_OUTLINE = '#64748b';
 import { declutter, edgeLabelText, nodeLabelPriority, zoneBounds, type LabelBox, type Vec3 } from './overlayLayout.ts';
 import { createRingSprite, createScreenLabel, placeScreenLabel, updateScreenLabel, type LabelSpec, type ScreenSprite } from './textSprite.ts';
 import { endpointId } from './edgeStyle.ts';
@@ -52,8 +54,8 @@ export class LabelLayer {
   private zone(c: GraphCluster): Zone {
     let z = this.zones.get(c.id);
     if (!z) {
-      const color = ZONE_COLOR[c.scope];
-      const disc = createRingSprite(color, { worldRadius: 1, thickness: 3, dashed: true, fill: 0.07, opacity: 0.75 });
+      // Neutral outline only: groups are context, colour is reserved for the forecast path.
+      const disc = createRingSprite(ZONE_OUTLINE, { worldRadius: 1, thickness: 2, dashed: true, fill: 0, opacity: 0.45 });
       disc.renderOrder = -10;
       const label = createScreenLabel(zoneSpec(c, 0));
       this.group.add(disc, label);
@@ -173,7 +175,9 @@ export class LabelLayer {
       extents.push({ center: { x: n.x, y: n.y, z: n.z }, radius: nodeRadius(obj) + 14 });   // + room for its label
       if (i >= input.maxNodeLabels) { const l = labelOf(obj); if (l) l.visible = false; return; }
       const pt = project(n.x, n.y, n.z);
-      const label = pt ? ensureLabel(obj, n) : labelOf(obj);
+      // IP only, unless this host is hovered or selected (then role, kind and finding too).
+      const detailed = n.id === input.hoverId || n.id === input.selectedId;
+      const label = pt ? ensureLabel(obj, n, detailed) : labelOf(obj);
       if (!label) return;
       if (!pt) { label.visible = false; return; }
       v.set(n.x, n.y, n.z);
@@ -195,7 +199,8 @@ export class LabelLayer {
 
     // ── Edge labels (observed protocol + volume; predicted step) ──
     const edgeIds = new Set<string>();
-    if (input.showEdgeLabels) {
+    // Edge labels (protocol · packets) only while a host is hovered or selected — details on demand.
+    if (input.showEdgeLabels && focus) {
       const candidates = input.links
         .map(l => {
           const s = byId.get(endpointId(l.source)), t = byId.get(endpointId(l.target));
@@ -214,7 +219,7 @@ export class LabelLayer {
         const pt = project(mx, my, mz);
         if (!pt) continue;
         const spec: LabelSpec = l.kind === 'observed'
-          ? { title: edgeLabelText(l.protocols, l.packetCount), compact: true, accent: attack ? EDGE_COLOR.attack : l.suspicious ? THREAT_COLOR.suspicious : undefined }
+          ? { title: edgeLabelText(l.protocols, l.packetCount), compact: true, accent: attack ? EDGE_COLOR.attack : undefined }
           : { title: l.kind === 'predicted' ? 'Predicted next step' : EDGE_LABEL[l.kind], compact: true, accent: l.kind === 'predicted' ? ROLE_COLOR.next : EDGE_COLOR[l.kind] };
         const sprite = this.edgeLabel(l.id, spec);
         sprite.position.set(mx, my, mz);
@@ -255,7 +260,7 @@ export class LabelLayer {
 }
 
 function zoneSpec(c: GraphCluster, shown: number): LabelSpec {
-  const color = ZONE_COLOR[c.scope];
+  const color = ZONE_OUTLINE;
   return {
     title: c.label,
     subtitle: `${shown || c.memberIds.length} host${(shown || c.memberIds.length) === 1 ? '' : 's'} · logical group`,

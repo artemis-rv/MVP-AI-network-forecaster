@@ -7,10 +7,12 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '@/store/appStore';
 import { useAlertStore } from '@/store/alertStore';
+import { useSessionAlerts } from '@/lib/useSessionAlerts';
 
 export function Sidebar() {
   const { setActivePage, userRole, sidebarCollapsed, setSidebarCollapsed } = useAppStore();
-  const { stats, alerts, fetchStats, fetchAlerts } = useAlertStore();
+  const { fetchStats, fetchAlerts } = useAlertStore();
+  const { stats: runStats } = useSessionAlerts();
 
   useEffect(() => {
     fetchStats();
@@ -22,9 +24,8 @@ export function Sidebar() {
     return () => clearInterval(interval);
   }, [fetchStats, fetchAlerts]);
 
-  const activeAlertsBadge = alerts.length > 0
-    ? alerts.filter(a => a.status === 'OPEN' || a.status === 'IN_PROGRESS').length
-    : (stats?.open ?? 0) + (stats?.in_progress ?? 0);
+  // Current live run only, the same scope as the dashboard
+  const activeAlertsBadge = runStats.open + runStats.in_progress;
 
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     live: true,

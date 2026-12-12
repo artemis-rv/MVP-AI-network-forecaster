@@ -71,6 +71,23 @@ uses). Selection is two-way: clicking a host calls `onNodeSelect(ip)`; a `focusI
 backend features: nothing in the app produces them yet and nothing is drawn unless real data is passed through
 the `overlays` prop. Inferred and mitigated edges have their own colours in `palette.ts`.
 
+## 3D device symbols and default styling
+
+- Each host has a `deviceType` (adapter: `deviceTypeOf(kind)`), taken only from its own classification and
+  label: server → rack with lit slots, workstation → open laptop, router (only when the record names one) →
+  disc with antennas, external → wire globe, anything unproven → plain sphere. Collapsed groups are spheres.
+- Forecast roles colour the device body in the role colour and add an emblem above it: suspicious (attacker) →
+  red spiked marker (slow spin), victim → orange target rings (always facing the camera), next → yellow arrow
+  pointing at the host (bobbing).
+- Default view: IP-only labels, thin neutral edges; only the forecast path is coloured (attacker → victim red
+  with flow particles and arrowheads, victim → next dashed yellow). No coloured rings around hosts; findings,
+  kind and role text, and edge labels (protocol · packets) appear only while a host is hovered or selected.
+  Group zones are neutral dashed outlines.
+- Symbols are low-poly procedural meshes (no downloaded models). Geometries and materials are created once per
+  symbol / colour / state and shared by all nodes (their `dispose` is a no-op, so the library's per-node
+  cleanup cannot free a shared resource); each host is two meshes plus, for role hosts, one emblem mesh.
+  Only the ≤3 role emblems and the selection ring animate.
+
 ## Radial view
 
 The view switch has three options: **3D**, **2D** (the original SVG graph) and **Radial**. The choice is

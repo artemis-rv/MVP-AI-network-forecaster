@@ -1,26 +1,51 @@
-import { Badge } from '@/components/ui/Badge';
-import type { Alert } from '@/types/alert';
-import { Target, Clock, Hash, Tag, FileText, CheckCircle, AlertTriangle, RotateCcw, Search, Server, ListChecks, Lightbulb, Layers } from 'lucide-react';
+import type { Alert, AlertStatus } from '@/types/alert';
+import { CheckCircle, PlayCircle, RotateCcw, Search, Layers, Copy } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveStore } from '@/store/liveStore';
+import { useAppStore } from '@/store/appStore';
 import {
   affectedAssetsOf, assetLine, recommendedActionsFor, actionLine, explainActivity,
 } from '@/lib/socPlaybook';
+import { SeverityPill, StatusPill } from './AlertPills';
 
 interface AlertDetailsProps {
   alert: Alert;
   onAcknowledge: (id: string) => void;
   onResolve: (id: string) => void;
   onReopen: (id: string) => void;
-  onUpdateStatus: (id: string, status: import('@/types/alert').AlertStatus) => void;
+  onUpdateStatus: (id: string, status: AlertStatus) => void;
 }
 
-const severityMap: Record<string, 'Critical' | 'High' | 'Medium' | 'Low'> = {
-  CRITICAL: 'Critical', HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low'
+type Priority = 'IMMEDIATE' | 'NEXT' | 'FOLLOW-UP';
+
+interface ParsedAction { line: string; priority: Priority; action: string; rationale?: string }
+
+/**
+ * recommended_actions are produced by socPlaybook.actionLine(): "[Immediate|Next|Follow-up] action — rationale".
+ * Immediate → IMMEDIATE, Next → NEXT, anything later / follow-up → FOLLOW-UP. Unlabelled lines are treated as NEXT.
+ */
+function parseAction(line: string): ParsedAction {
+  const m = line.match(/^\[([^\]]+)\]\s*(.*?)(?:\s—\s(.*))?$/);
+  if (!m) return { line, priority: 'NEXT', action: line };
+  const tag = m[1].trim().toLowerCase();
+  const priority: Priority = tag.startsWith('immediate') ? 'IMMEDIATE' : tag.startsWith('next') ? 'NEXT' : 'FOLLOW-UP';
+  return { line, priority, action: m[2] || line, rationale: m[3] };
+}
+
+/** affected_assets come from socPlaybook.assetLine(): "ip (role) — impact". */
+function parseAsset(line: string): { host: string; role?: string; impact?: string } {
+  const [head, ...rest] = line.split(' — ');
+  const m = head.match(/^(.*?)\s*\(([^)]*)\)\s*$/);
+  return { host: m ? m[1] : head, role: m?.[2], impact: rest.length ? rest.join(' — ') : undefined };
+}
+
+const PRIORITY_PILL: Record<Priority, string> = {
+  IMMEDIATE: 'at-pill--critical', NEXT: 'at-pill--next', 'FOLLOW-UP': 'at-pill--followup',
 };
 
 export function AlertDetails({ alert: stored, onAcknowledge, onResolve, onReopen, onUpdateStatus }: AlertDetailsProps) {
   const navigate = useNavigate();
+  const { addToast } = useAppStore();
   // While the activity behind this alert is still in the current run, show its live state (counts,
   // assets and actions grow with it). Ids restart every run, so older alerts keep their stored snapshot.
   const activity = useLiveStore(st => {
@@ -52,243 +77,232 @@ export function AlertDetails({ alert: stored, onAcknowledge, onResolve, onReopen
     });
   }
 
+  function copyAction(a: ParsedAction) {
+    const text = a.rationale ? `${a.action} — ${a.rationale}` : a.action;
+    if (!navigator.clipboard) {
+      addToast('Clipboard is not available in this browser', 'error');
+      return;
+    }
+    navigator.clipboard.writeText(text).then(
+      () => addToast('Recommended action copied', 'success'),
+      () => addToast('Could not copy the action', 'error'),
+    );
+  }
+
+  const actions = (alert.recommended_actions ?? []).map(parseAction);
+  // The first IMMEDIATE action is the dominant one (the playbook orders Immediate first, but stored /
+  // backend-supplied lists are not guaranteed to be sorted).
+  const primaryIndex = actions.findIndex(a => a.priority === 'IMMEDIATE');
+  const primary = primaryIndex >= 0 ? actions[primaryIndex] : null;
+  const remaining = primary ? actions.filter((_, i) => i !== primaryIndex) : actions;
+  const assets = alert.affected_assets ?? [];
+  const hasSourceIp = Boolean(alert.source_ip);
+
+  // The primary block's button advances the real workflow when there is a next step; otherwise it copies the action.
+  const primaryButton = alert.status === 'OPEN'
+    ? { label: 'Acknowledge & take ownership', icon: <CheckCircle size={15} />, run: () => onAcknowledge(alert.id) }
+    : alert.status === 'ACKNOWLEDGED'
+      ? { label: 'Start investigation (in progress)', icon: <PlayCircle size={15} />, run: () => onUpdateStatus(alert.id, 'IN_PROGRESS') }
+      : null;
+
+  const activityHref = alert.activity_id
+    ? `${alert.activity_id.startsWith('HACT') ? '/historical-pcap' : '/live-monitoring'}?focus=${encodeURIComponent(alert.activity_id)}`
+    : null;
+
+  // Only one primary button at a time: while the dominant IMMEDIATE block is shown, its button is the
+  // primary one and every footer button stays secondary.
+  const footerPrimary = primary ? '' : ' at-btn--primary';
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {/* Header */}
-      <div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-          <Badge severity={severityMap[alert.severity] || 'Low'} />
-          <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 6,
-            background: alert.status === 'OPEN' ? 'rgba(245,158,11,0.1)' : 
-                       alert.status === 'RESOLVED' ? 'rgba(16,185,129,0.1)' : 'var(--bg-workspace)',
-            color: alert.status === 'OPEN' ? '#d97706' : 
-                   alert.status === 'RESOLVED' ? '#059669' : 'var(--text-secondary)'
-          }}>
-            {alert.status}
-          </span>
-          <span style={{ fontSize: 11, fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>{alert.id}</span>
-        </div>
-        <h2 style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px 0', lineHeight: 1.3 }}>
-          {alert.title}
-        </h2>
-        <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
-          {alert.description}
-        </p>
-      </div>
-
-      {/* Plain-language meaning */}
-      {alert.explanation && (
-        <div style={{ display: 'flex', gap: 10, background: 'var(--primary-light)', borderRadius: 8, padding: '12px 14px' }}>
-          <Lightbulb size={16} color="var(--primary)" style={{ flexShrink: 0, marginTop: 1 }} />
-          <div style={{ fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.5 }}>{alert.explanation}</div>
-        </div>
-      )}
-
-      {/* Affected assets — shown from the moment the alert is raised, updated when the activity reaches a new host */}
-      <div>
-        <h4 style={sectionTitle}><Server size={14} /> Affected Assets</h4>
-        {alert.affected_assets && alert.affected_assets.length > 0 ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {alert.affected_assets.map(line => {
-              const [host, impact] = line.split(' — ');
-              return (
-                <div key={line} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'baseline', background: 'var(--bg-workspace)', padding: '8px 12px', borderRadius: 6 }}>
-                  <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>{host}</span>
-                  <span style={{ fontSize: 12, color: 'var(--text-secondary)', textAlign: 'right' }}>{impact}</span>
-                </div>
-              );
-            })}
+    <div className="at-det">
+      <div className="at-det__scroll">
+        {/* Header */}
+        <div className="at-det__head">
+          <div className="at-det__pills">
+            <SeverityPill severity={alert.severity} />
+            <StatusPill status={alert.status} />
+            {alert.simulation && <span className="at-pill at-pill--neutral">Simulation</span>}
+            <span className="at-det__id">{alert.id}</span>
           </div>
-        ) : (
-          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            No internal asset identified — {alert.destination_ip ? `destination ${alert.destination_ip} is outside the monitored network.` : 'no destination recorded.'}
+          <h2 className="at-det__title">{alert.title}</h2>
+          {alert.description && <p className="at-det__desc">{alert.description}</p>}
+          <div className="at-det__meta">
+            {alert.confidence}% confidence · {alert.event_count.toLocaleString()} events · last seen {formatTime(alert.last_seen)}
           </div>
+        </div>
+
+        {/* (a) Primary IMMEDIATE action — dominant */}
+        {primary && (
+          <section className="at-primary" aria-label="Primary immediate action">
+            <div className="at-primary__top">
+              <span className="at-pill at-pill--critical">Immediate</span>
+              <span className="at-primary__kicker">Do this first</span>
+            </div>
+            <p className="at-primary__action">{primary.action}</p>
+            {primary.rationale && <p className="at-primary__why">{primary.rationale}</p>}
+            <div className="at-primary__buttons">
+              {primaryButton ? (
+                <>
+                  <button type="button" className="at-btn at-btn--primary" onClick={primaryButton.run}>
+                    {primaryButton.icon} {primaryButton.label}
+                  </button>
+                  <button type="button" className="at-btn" onClick={() => copyAction(primary)} title="Copy this action to the clipboard">
+                    <Copy size={14} /> Copy
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="at-btn at-btn--primary" onClick={() => copyAction(primary)}>
+                  <Copy size={15} /> Copy action
+                </button>
+              )}
+            </div>
+          </section>
         )}
-      </div>
 
-      {/* Recommended actions */}
-      {alert.recommended_actions && alert.recommended_actions.length > 0 && (
-        <div>
-          <h4 style={sectionTitle}><ListChecks size={14} /> Recommended Actions</h4>
-          <ol style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {alert.recommended_actions.map(line => {
-              const m = line.match(/^\[(Immediate|Next|Follow-up)\]\s*(.*?)(?:\s—\s(.*))?$/);
-              const priority = m?.[1] ?? 'Next';
-              const color = priority === 'Immediate' ? 'var(--color-critical)' : priority === 'Next' ? '#d97706' : 'var(--text-muted)';
-              return (
-                <li key={line} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', background: 'var(--bg-workspace)', padding: '8px 12px', borderRadius: 6 }}>
-                  <span style={{ fontSize: 9, fontWeight: 800, color, border: `1px solid ${color}`, borderRadius: 999, padding: '1px 6px', whiteSpace: 'nowrap', marginTop: 2 }}>{priority.toUpperCase()}</span>
-                  <span style={{ fontSize: 12.5, color: 'var(--text-primary)', lineHeight: 1.45 }}>
-                    {m?.[2] ?? line}
-                    {m?.[3] && <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{m[3]}</span>}
+        {/* (b) Affected assets */}
+        <section>
+          <h3 className="at-section-title">
+            Affected assets {assets.length > 0 && <span className="at-section-title__count">{assets.length}</span>}
+          </h3>
+          {assets.length > 0 ? (
+            <div className="at-assets">
+              {assets.map((line, i) => {
+                const { host, role, impact } = parseAsset(line);
+                return (
+                  <div key={`${i}-${line}`} className="at-asset">
+                    <div className="at-asset__line">
+                      <span className="at-asset__ip">{host}</span>
+                      {role && <span className="at-pill at-pill--neutral">{role}</span>}
+                    </div>
+                    {impact && <div className="at-asset__impact">{impact}</div>}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="at-empty">
+              No internal asset identified — {alert.destination_ip ? `destination ${alert.destination_ip} is outside the monitored network.` : 'no destination recorded.'}
+            </div>
+          )}
+        </section>
+
+        {/* (c) Remaining recommended actions */}
+        {remaining.length > 0 && (
+          <section>
+            <h3 className="at-section-title">
+              {primary ? 'Further actions' : 'Recommended actions'} <span className="at-section-title__count">{remaining.length}</span>
+            </h3>
+            <ol className="at-actions">
+              {remaining.map((a, i) => (
+                <li key={`${i}-${a.line}`} className={`at-action at-action--${a.priority === 'FOLLOW-UP' ? 'followup' : a.priority.toLowerCase()}`}>
+                  <span className={`at-pill ${PRIORITY_PILL[a.priority]}`}>{a.priority}</span>
+                  <span className="at-action__text">
+                    {a.action}
+                    {a.rationale && <span className="at-action__why">{a.rationale}</span>}
                   </span>
                 </li>
-              );
-            })}
-          </ol>
-        </div>
-      )}
+              ))}
+            </ol>
+          </section>
+        )}
 
-      {/* Entity Context */}
-      <div style={{ background: 'var(--bg-workspace)', borderRadius: 8, padding: 16 }}>
-        <h4 style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Target size={14} /> Entity Context
-        </h4>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          <div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 2 }}>Source IP</div>
-            <div style={{ fontSize: 13, fontFamily: 'var(--font-mono)', fontWeight: 600, color: 'var(--text-primary)' }}>{alert.source_ip || '-'}</div>
-          </div>
-          <div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 2 }}>Destination IP</div>
-            <div style={{ fontSize: 13, fontFamily: 'var(--font-mono)', fontWeight: 600, color: 'var(--text-primary)' }}>{alert.destination_ip || '-'}</div>
-          </div>
-          <div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 2 }}>Protocol</div>
-            <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)' }}>{alert.protocol || '-'}</div>
-          </div>
-          <div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 2 }}>Category</div>
-            <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)' }}>{alert.category}</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Detection & Timeline */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+        {/* (d) Secondary context — collapsed by default */}
         <div>
-          <h4 style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Hash size={14} /> Detection
-          </h4>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-              <span style={{ color: 'var(--text-secondary)' }}>Confidence</span>
-              <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{alert.confidence}%</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-              <span style={{ color: 'var(--text-secondary)' }}>Events</span>
-              <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{alert.event_count.toLocaleString()}</span>
-            </div>
-            {alert.activity_id && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, alignItems: 'center' }}>
-                <span style={{ color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 4 }}><Layers size={12} /> Aggregated</span>
-                <span style={{ fontWeight: 600, color: 'var(--text-primary)' }} title="Similar packets are grouped into one activity; further packets update this alert instead of creating new ones.">
-                  {alert.event_count.toLocaleString()} → 1 alert
-                </span>
+          {alert.explanation && (
+            <details className="at-details">
+              <summary>Explanation</summary>
+              <div className="at-details__body">
+                <div className="at-insight">{alert.explanation}</div>
               </div>
-            )}
-          </div>
-        </div>
-        <div>
-          <h4 style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Clock size={14} /> Timeline
-          </h4>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
-              <span style={{ color: 'var(--text-secondary)' }}>First Seen</span>
-              <span style={{ color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>{formatTime(alert.first_seen)}</span>
+            </details>
+          )}
+
+          <details className="at-details">
+            <summary>Entity context &amp; timeline</summary>
+            <div className="at-details__body">
+              <dl className="at-kv">
+                <div><dt>Source IP</dt><dd className="at-mono">{alert.source_ip || '-'}</dd></div>
+                <div><dt>Destination IP</dt><dd className="at-mono">{alert.destination_ip || '-'}</dd></div>
+                <div><dt>Protocol</dt><dd>{alert.protocol || '-'}</dd></div>
+                <div><dt>Category</dt><dd>{alert.category.replace(/_/g, ' ')}</dd></div>
+                <div><dt>Confidence</dt><dd>{alert.confidence}%</dd></div>
+                <div>
+                  <dt>Events</dt>
+                  <dd title={alert.activity_id ? 'Similar packets are grouped into one activity; further packets update this alert instead of creating new ones.' : undefined}>
+                    {alert.event_count.toLocaleString()}{alert.activity_id && <span className="at-muted"> → 1 alert</span>}
+                  </dd>
+                </div>
+                <div><dt>First seen</dt><dd>{formatTime(alert.first_seen)}</dd></div>
+                <div><dt>Last seen</dt><dd>{formatTime(alert.last_seen)}</dd></div>
+                <div><dt>Created</dt><dd>{formatTime(alert.created_at)}</dd></div>
+                {alert.acknowledged_at && <div><dt>Acknowledged</dt><dd>{formatTime(alert.acknowledged_at)}</dd></div>}
+                {alert.assigned_to && <div><dt>Assigned to</dt><dd>{alert.assigned_to}</dd></div>}
+                {alert.activity_id && <div><dt>Grouped activity</dt><dd className="at-mono">{alert.activity_id}</dd></div>}
+              </dl>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
-              <span style={{ color: 'var(--text-secondary)' }}>Last Seen</span>
-              <span style={{ color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>{formatTime(alert.last_seen)}</span>
-            </div>
-          </div>
+          </details>
+
+          {((alert.evidence && alert.evidence.length > 0) || (alert.tags && alert.tags.length > 0)) && (
+            <details className="at-details">
+              <summary>Evidence{alert.tags?.length ? ' & tags' : ''}</summary>
+              <div className="at-details__body">
+                {alert.evidence && alert.evidence.length > 0 && (
+                  <ul className="at-evidence">
+                    {alert.evidence.map((ev, i) => <li key={i}>{ev}</li>)}
+                  </ul>
+                )}
+                {alert.tags && alert.tags.length > 0 && (
+                  <div className="at-tags">
+                    {alert.tags.map((tag, i) => <span key={`${i}-${tag}`} className="at-pill at-pill--neutral">{tag}</span>)}
+                  </div>
+                )}
+              </div>
+            </details>
+          )}
         </div>
       </div>
 
-      {/* Evidence */}
-      {alert.evidence && alert.evidence.length > 0 && (
-        <div>
-          <h4 style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <FileText size={14} /> Evidence
-          </h4>
-          <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {alert.evidence.map((ev, i) => (
-              <li key={i} style={{ fontSize: 13, color: 'var(--text-secondary)', display: 'flex', alignItems: 'flex-start', gap: 8, background: 'var(--bg-workspace)', padding: '8px 12px', borderRadius: 6 }}>
-                <span style={{ color: 'var(--primary)', marginTop: 2 }}>•</span>
-                <span style={{ lineHeight: 1.4 }}>{ev}</span>
-              </li>
-            ))}
-          </ul>
+      {/* (e) Sticky workflow footer */}
+      <div className="at-det__footer">
+        <div className={`at-det__footer-row${alert.status === 'ACKNOWLEDGED' ? '' : ' at-det__footer-row--single'}`}>
+          {alert.status === 'OPEN' && (
+            <button type="button" className={`at-btn at-btn--block${footerPrimary}`} onClick={() => onAcknowledge(alert.id)}>
+              <CheckCircle size={15} /> Acknowledge alert
+            </button>
+          )}
+          {alert.status === 'ACKNOWLEDGED' && (
+            <button type="button" className={`at-btn at-btn--block${footerPrimary}`} onClick={() => onUpdateStatus(alert.id, 'IN_PROGRESS')}>
+              <PlayCircle size={15} /> Mark in progress
+            </button>
+          )}
+          {(alert.status === 'IN_PROGRESS' || alert.status === 'ACKNOWLEDGED') && (
+            <button
+              type="button"
+              className={`at-btn at-btn--block${alert.status === 'IN_PROGRESS' ? footerPrimary : ''}`}
+              onClick={() => onResolve(alert.id)}
+            >
+              <CheckCircle size={15} /> Resolve alert
+            </button>
+          )}
+          {alert.status === 'RESOLVED' && (
+            <button type="button" className="at-btn at-btn--block" onClick={() => onReopen(alert.id)}>
+              <RotateCcw size={15} /> Reopen alert (mark open)
+            </button>
+          )}
         </div>
-      )}
 
-      {/* Tags */}
-      {alert.tags && alert.tags.length > 0 && (
-        <div>
-          <h4 style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Tag size={14} /> Tags
-          </h4>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {alert.tags.map(tag => (
-              <span key={tag} style={{ fontSize: 11, background: 'var(--bg-workspace)', border: '1px solid var(--border-default)', color: 'var(--text-secondary)', padding: '3px 8px', borderRadius: 4 }}>
-                {tag}
-              </span>
-            ))}
-          </div>
+        <div className={`at-det__footer-row${activityHref ? '' : ' at-det__footer-row--single'}`}>
+          <button type="button" className="at-btn at-btn--block" onClick={handleInvestigate} disabled={!hasSourceIp}
+            title={hasSourceIp ? `Investigate ${alert.source_ip}` : 'No source IP recorded'}>
+            <Search size={15} /> Investigate entity
+          </button>
+          {activityHref && (
+            <button type="button" className="at-btn at-btn--block" onClick={() => navigate(activityHref)} title={`View grouped activity ${alert.activity_id}`}>
+              <Layers size={15} /> View activity
+            </button>
+          )}
         </div>
-      )}
-
-      {/* Actions */}
-      <div style={{ marginTop: 'auto', paddingTop: 20, borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {alert.status === 'OPEN' && (
-          <button
-            onClick={() => onAcknowledge(alert.id)}
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%', padding: '10px', background: 'var(--primary)', color: 'white', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
-          >
-            <CheckCircle size={16} /> Acknowledge Alert
-          </button>
-        )}
-        
-        {alert.status === 'ACKNOWLEDGED' && (
-          <button
-            onClick={() => onUpdateStatus(alert.id, 'IN_PROGRESS')}
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%', padding: '10px', background: 'var(--color-warning)', color: 'white', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
-          >
-            <AlertTriangle size={16} /> Mark In Progress
-          </button>
-        )}
-
-        {(alert.status === 'IN_PROGRESS' || alert.status === 'ACKNOWLEDGED') && (
-          <button
-            onClick={() => onResolve(alert.id)}
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%', padding: '10px', background: 'var(--color-live)', color: 'white', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
-          >
-            <CheckCircle size={16} /> Resolve Alert
-          </button>
-        )}
-
-        {alert.status === 'RESOLVED' && (
-          <button
-            onClick={() => onReopen(alert.id)}
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%', padding: '10px', background: 'var(--bg-card)', color: '#d97706', border: '1px solid #d97706', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
-          >
-            <RotateCcw size={16} /> Reopen Alert (Mark Open)
-          </button>
-        )}
-
-        {alert.activity_id && (
-          <button
-            onClick={() => navigate(`${alert.activity_id!.startsWith('HACT') ? '/historical-pcap' : '/live-monitoring'}?focus=${encodeURIComponent(alert.activity_id!)}`)}
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%', padding: '10px', background: 'var(--bg-workspace)', color: 'var(--text-primary)', border: '1px solid var(--border-default)', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
-          >
-            <Layers size={16} /> View grouped activity {alert.activity_id}
-          </button>
-        )}
-
-        <button
-          onClick={handleInvestigate}
-          disabled={!alert.source_ip}
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%', padding: '10px', background: 'var(--bg-workspace)', color: 'var(--primary)', border: '1px solid var(--primary)', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: alert.source_ip ? 'pointer' : 'not-allowed', opacity: alert.source_ip ? 1 : 0.5 }}
-        >
-          <Search size={16} /> Investigate Entity
-        </button>
       </div>
     </div>
   );
 }
-
-const sectionTitle: React.CSSProperties = {
-  fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px',
-  marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6,
-};

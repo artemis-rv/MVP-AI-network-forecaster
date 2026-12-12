@@ -1,9 +1,10 @@
-import { useState, useRef, useEffect, Fragment } from 'react';
+import { useState, useRef, useEffect, useMemo, Fragment } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Search, Bell, ChevronDown, ChevronUp, Moon, Sun, X, User, Settings, LogOut, ArrowRight, CheckCircle2, HelpCircle, CornerDownLeft } from 'lucide-react';
 import { useAppStore, AppNotification } from '@/store/appStore';
 import { useLiveStore } from '@/store/liveStore';
 import { useAlertStore } from '@/store/alertStore';
+import { useSessionAlerts } from '@/lib/useSessionAlerts';
 import { apiService } from '@/services/api';
 import { wsService } from '@/services/websocket';
 import { LiveIndicator } from '@/components/layout/LiveIndicator';
@@ -34,16 +35,25 @@ export function TopBar() {
     addToast,
     userRole, currentUser, logout,
     isDark, toggleTheme,
-    unreadCount,
   } = useAppStore();
 
   const { fetchAlerts, selectAlert } = useAlertStore();
 
-  // Bell badge = unread notifications in the panel
-  const activeAlertsBadge = unreadCount;
+  // The bell lists the current live run's alerts only (same scope as the dashboard and sidebar).
+  // Badge = unread notifications in that list.
+  const { alerts: runAlerts } = useSessionAlerts();
+  const runNotifications = useMemo(() => {
+    const ids = new Set(runAlerts.map((a) => `alert-${a.id}`));
+    return notifications.filter((n) => !n.alertId || ids.has(n.id));
+  }, [notifications, runAlerts]);
+  const activeAlertsBadge = runNotifications.filter((n) => !n.read).length;
+
+  useEffect(() => {
+    syncNotificationsFromAlerts(runAlerts);
+  }, [runAlerts, syncNotificationsFromAlerts]);
 
 
-  // Load alerts and sync notifications once on mount; rejoin a running live session after a page reload
+  // Load alerts once on mount; rejoin a running live session after a page reload
   useEffect(() => {
     apiService.getLiveStatus()
       .then((status) => {
@@ -52,12 +62,7 @@ export function TopBar() {
         if (status.running) wsService.connect();
       })
       .catch(() => { /* backend offline — Live Monitoring shows the retry banner */ });
-    fetchAlerts().then(() => {
-      const loaded = useAlertStore.getState().alerts;
-      if (loaded.length > 0) {
-        syncNotificationsFromAlerts(loaded);
-      }
-    });
+    fetchAlerts();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -429,15 +434,15 @@ export function TopBar() {
                     borderRadius: 999,
                     fontWeight: 700,
                   }}>
-                    All resolved
+                    {runNotifications.length === 0 ? 'None this run' : 'All read'}
                   </span>
                 )}
               </div>
             </div>
 
             <div style={{ maxHeight: 380, overflowY: 'auto' }}>
-              {notifications.length > 0 ? (
-                notifications.map((n) => (
+              {runNotifications.length > 0 ? (
+                runNotifications.map((n) => (
                   <div
                     key={n.id}
                     onClick={() => handleNotificationClick(n)}
@@ -520,7 +525,7 @@ export function TopBar() {
                 <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
                   <CheckCircle2 size={24} color="var(--color-live)" style={{ margin: '0 auto 8px' }} />
                   <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>No active notifications</div>
-                  <div style={{ fontSize: 12, marginTop: 2 }}>All security alerts are handled.</div>
+                  <div style={{ fontSize: 12, marginTop: 2 }}>No alerts in the current run.</div>
                 </div>
               )}
             </div>

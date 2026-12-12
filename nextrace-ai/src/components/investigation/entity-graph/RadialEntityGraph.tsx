@@ -266,11 +266,13 @@ export default function RadialEntityGraph({ nodes, edges, running, focusIp, onNo
               const pa = layout.points.get(c.a), pb = layout.points.get(c.b);
               if (!pa || !pb) return null;
               const inFocus = !focus || c.a === focus || c.b === focus;
-              const base = c.predicted ? EDGE_COLOR.predicted : c.attack ? EDGE_COLOR.attack : c.suspicious ? EDGE_COLOR.suspicious : EDGE_COLOR.observed;
-              const focusColour = focus && inFocus && !c.predicted && !c.attack && !c.suspicious
+              // Only the forecast path is coloured; all other traffic is neutral.
+              const base = c.predicted ? EDGE_COLOR.predicted : c.attack ? EDGE_COLOR.attack : EDGE_COLOR.observed;
+              const focusColour = focus && inFocus && !c.predicted && !c.attack
                 ? colourOf.get(byId.get(c.a === focus ? c.b : c.a)?.clusterId ?? '') ?? base : base;
-              const w = c.predicted ? 1.8 : 0.5 + 3.2 * Math.sqrt(maxChordPackets > 0 ? c.packets / maxChordPackets : 0) + (c.attack ? 1 : 0);
-              const opacity = !focus ? (c.predicted || c.attack ? 0.95 : c.suspicious ? 0.7 : 0.32) : inFocus ? 0.95 : 0.05;
+              // Thin lines; volume nudges width a little, the forecast path is only slightly heavier.
+              const w = c.predicted || c.attack ? 1.6 : 0.4 + 0.8 * Math.sqrt(maxChordPackets > 0 ? c.packets / maxChordPackets : 0);
+              const opacity = !focus ? (c.predicted || c.attack ? 0.95 : 0.3) : inFocus ? 0.95 : 0.05;
               // Arrowheads stop at the node edge.
               const pullB = c.predicted || c.attack ? shrink(pa, pb, nodeSize(weight.get(c.b) ?? 0, maxWeight) + 2) : pb;
               return (
@@ -302,18 +304,15 @@ export default function RadialEntityGraph({ nodes, edges, running, focusIp, onNo
                 onPointerUp={ev => { if (!drag.current?.moved) { ev.stopPropagation(); select(isSel ? null : e.id); } }}
                 style={{ cursor: 'pointer' }}
               >
-                {role && <circle cx={p.x} cy={p.y} r={size + 4} fill="none" stroke={ROLE_COLOR[role]} strokeWidth={2.4} />}
-                {!role && e.threat !== 'none' && <circle cx={p.x} cy={p.y} r={size + 2.5} fill="none" stroke={THREAT_COLOR[e.threat]} strokeWidth={1.4} strokeDasharray="2 1.5" />}
                 {isSel && <circle cx={p.x} cy={p.y} r={size + (role ? 8 : 6)} fill="none" stroke="var(--text-primary)" strokeWidth={1.2} />}
-                <circle cx={p.x} cy={p.y} r={size} fill={colour} stroke="var(--bg-card)" strokeWidth={1} />
+                <circle cx={p.x} cy={p.y} r={size} fill={role ? ROLE_COLOR[role] : colour} stroke="var(--bg-card)" strokeWidth={1} />
                 {/* Invisible hit area so small hosts are easy to point at */}
                 <circle cx={p.x} cy={p.y} r={Math.max(size + 4, arcSpacing / 2)} fill="transparent" />
                 {showLabel && (
                   <text transform={`translate(${p.x} ${p.y}) rotate(${rotate})`} x={anchor === 'start' ? offset : -offset} dy="0.35em"
-                    textAnchor={anchor} fontSize={font} fill={colour}
+                    textAnchor={anchor} fontSize={font} fill={role ? ROLE_COLOR[role] : colour}
                     fontWeight={role || isFocus || isSel ? 700 : 500} style={{ fontFamily: 'var(--font-mono)' }}>
                     {e.ip}
-                    {role && <tspan fill={ROLE_COLOR[role]} fontWeight={800} fontSize={font * 0.82}>{`  ${ROLE_LABEL[role].toUpperCase()}`}</tspan>}
                   </text>
                 )}
               </g>
@@ -352,11 +351,10 @@ export default function RadialEntityGraph({ nodes, edges, running, focusIp, onNo
             <div style={{ fontSize: 10, color: 'var(--text-muted)', margin: '2px 0 6px' }}>Grouped by address prefix — not verified subnets.</div>
             <LegendTitle>Forecast role</LegendTitle>
             {(['suspicious', 'victim', 'next'] as const).map(k => (
-              <LegendRow key={k} swatch={<span style={{ width: 9, height: 9, borderRadius: 9, border: `2px solid ${ROLE_COLOR[k]}` }} />}>{ROLE_LABEL[k]}</LegendRow>
+              <LegendRow key={k} swatch={<span style={{ width: 9, height: 9, borderRadius: 9, background: ROLE_COLOR[k] }} />}>{ROLE_LABEL[k]}</LegendRow>
             ))}
             <LegendTitle>Traffic</LegendTitle>
             <LegendRow swatch={<Line colour={EDGE_COLOR.observed} />}>Observed</LegendRow>
-            <LegendRow swatch={<Line colour={EDGE_COLOR.suspicious} />}>Suspicious traffic</LegendRow>
             <LegendRow swatch={<Line colour={EDGE_COLOR.attack} />}>Attack path</LegendRow>
             <LegendRow swatch={<Line colour={EDGE_COLOR.predicted} dashed />}>Predicted next step</LegendRow>
             <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>Hosts are ordered around the ring by address group. Chords are observed traffic (thicker = more packets); dot size = traffic volume. Scroll to zoom, drag to pan.</div>

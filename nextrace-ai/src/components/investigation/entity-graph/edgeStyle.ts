@@ -17,27 +17,27 @@ export interface EdgeEmphasis {
   attack: ReadonlySet<string>;
 }
 
+/** Thin lines throughout; the attack path is only slightly heavier so it reads by colour first. */
 export function linkWidth(l: RenderLink, attack: ReadonlySet<string>): number {
-  if (l.kind !== 'observed') return 1.2;
-  const w = Math.min(4, 0.9 + Math.log10(1 + l.packetCount) * 0.8);
-  return attack.has(l.id) ? Math.max(2.6, w * 1.3) : w;
+  if (l.kind !== 'observed') return 0.6;
+  return attack.has(l.id) ? 1.1 : 0.4;
 }
 
 export function linkColor(l: RenderLink, e: EdgeEmphasis): string {
   if (e.highlighted && !e.highlighted.has(l.id)) return EDGE_COLOR.dim;
   if (l.kind !== 'observed') return EDGE_COLOR[l.kind];
+  // Only the forecast path is coloured (attacker → victim red, victim → next yellow); other traffic is neutral.
   if (e.attack.has(l.id)) return EDGE_COLOR.attack;
   if (l.stale) return EDGE_COLOR.stale;
-  if (l.suspicious) return EDGE_COLOR.suspicious;
   return e.highlighted ? EDGE_COLOR.highlight : EDGE_COLOR.observed;
 }
 
 /** Particles on the attack path, on suspicious traffic and on traffic touching the focus. */
 export function linkParticles(l: RenderLink, e: EdgeEmphasis, enabled: boolean): number {
   if (!enabled || l.kind !== 'observed' || l.stale) return 0;
-  const attack = e.attack.has(l.id);
-  if (e.highlighted) return e.highlighted.has(l.id) ? (attack ? 5 : l.suspicious ? 4 : 2) : 0;
-  return attack ? 5 : l.suspicious ? 3 : 0;
+  // Flow particles mark the attack path only.
+  if (!e.attack.has(l.id)) return 0;
+  return e.highlighted && !e.highlighted.has(l.id) ? 0 : 4;
 }
 
 export function linkParticleColor(l: RenderLink, attack: ReadonlySet<string>): string {
@@ -50,12 +50,13 @@ export function linkParticleSpeed(l: RenderLink): number {
 }
 
 export function linkParticleWidth(l: RenderLink): number {
-  return l.suspicious ? 2.4 : 1.8;
+  void l;
+  return 1.4;
 }
 
 /** Arrowheads only on the attack path (traffic direction). */
 export function linkArrowLength(l: RenderLink, attack: ReadonlySet<string>): number {
-  return attack.has(l.id) ? 6 : 0;
+  return attack.has(l.id) ? 4 : 0;
 }
 
 // ── Dashed tube + arrowhead for predicted progression ──────────────────────
@@ -68,13 +69,13 @@ export function createDashedLink(l: RenderLink): THREE.Object3D | null {
   if (l.kind !== 'predicted') return null;            // null → library default link
   const group = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial({ color: EDGE_COLOR.predicted, transparent: true, opacity: 0.95 });
-  const dashGeo = new THREE.CylinderGeometry(0.75, 0.75, DASH, 8, 1, true);
+  const dashGeo = new THREE.CylinderGeometry(0.4, 0.4, DASH, 8, 1, true);
   for (let i = 0; i < MAX_DASHES; i++) {
     const m = new THREE.Mesh(dashGeo, mat);
     m.visible = false;
     group.add(m);
   }
-  const head = new THREE.Mesh(new THREE.ConeGeometry(2.6, 7, 16), mat);
+  const head = new THREE.Mesh(new THREE.ConeGeometry(1.7, 5, 14), mat);
   head.name = 'head';
   group.add(head);
   group.userData.predicted = true;

@@ -3,7 +3,7 @@
 // Records are treated as untrusted (validated, length-limited, never rendered as HTML). Nothing is
 // invented: a kind or group the data does not support becomes 'unknown'.
 
-import type {
+import type { DeviceType,
   AdapterInput, ClusterScope, EdgeKind, EntityKind, GraphCluster, GraphEdge, GraphEntity, GraphModel,
   RiskLevel, SourceClassification, ThreatLevel,
 } from './types.ts';
@@ -102,6 +102,17 @@ export function entityKind(ip: string, label: string, classification: SourceClas
   }
 }
 
+/** Device symbol for a kind: router only when the record names one; no evidence → 'unknown'. */
+export function deviceTypeOf(kind: EntityKind): DeviceType {
+  switch (kind) {
+    case 'server': return 'server';
+    case 'workstation': return 'workstation';
+    case 'infrastructure': return 'router';
+    case 'external': return 'external';
+    default: return 'unknown';
+  }
+}
+
 function threatOf(classification: SourceClassification, risk: RiskLevel | null): ThreatLevel {
   if (risk === 'High') return 'high';
   if (classification === 'suspicious' || risk === 'Medium') return 'suspicious';
@@ -144,10 +155,12 @@ export function buildGraphModel(input: AdapterInput): GraphModel {
     const riskRaw = input.riskByIp?.[ip];
     const risk = typeof riskRaw === 'string' && RISKS.has(riskRaw) ? riskRaw : null;
     const group = logicalCluster(ip, classification);
+    const kind = entityKind(ip, label, classification);
 
     const e: GraphEntity = {
       id, ip, label,
-      kind: entityKind(ip, label, classification),
+      kind,
+      deviceType: deviceTypeOf(kind),
       classification,
       threat: threatOf(classification, risk),
       risk,

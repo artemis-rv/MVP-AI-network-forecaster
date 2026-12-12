@@ -211,3 +211,17 @@ test('links leaving the live edge window are retained (stale) while the node set
   assert.equal(r4.structureChanged, true);
   assert.equal(r4.links.length, 1);
 });
+
+test('device type follows the host classification; anything unproven is unknown', async () => {
+  const { buildGraphModel, deviceTypeOf } = await import('../../src/components/investigation/entity-graph/adapter.ts');
+  const m = buildGraphModel({ nodes: [
+    { id: '10.0.0.5', ip: '10.0.0.5', label: 'Workstation', type: 'internal', x: 0, y: 0 },
+    { id: '10.0.0.9', ip: '10.0.0.9', label: 'Server', type: 'server', x: 0, y: 0 },
+    { id: '8.8.8.8', ip: '8.8.8.8', label: 'External', type: 'external', x: 0, y: 0 },
+    { id: '10.0.0.7', ip: '10.0.0.7', label: '', type: 'suspicious', x: 0, y: 0 },
+    { id: '10.0.0.1', ip: '10.0.0.1', label: 'Gateway router', type: 'internal', x: 0, y: 0 },
+  ], edges: [] });
+  const dt = Object.fromEntries(m.entities.map(e => [e.ip, e.deviceType]));
+  assert.deepEqual(dt, { '10.0.0.5': 'workstation', '10.0.0.9': 'server', '8.8.8.8': 'external', '10.0.0.7': 'unknown', '10.0.0.1': 'router' });
+  assert.equal(deviceTypeOf('unknown'), 'unknown');
+});

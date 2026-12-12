@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ShieldAlert, Shield, Server, Activity, ShieldCheck } from 'lucide-react';
+import { ShieldAlert, Shield, Server, Activity } from 'lucide-react';
 import type { DashboardEntity, EntityRiskLevel } from '@/utils/entityRisk';
 
+const COLLAPSED_ROWS = 5;
+const LEVEL_DOT: Record<EntityRiskLevel, string> = { High: 'var(--sd-critical)', Medium: 'var(--sd-medium)', Low: 'var(--sd-text-secondary)' };
+
 export interface NetworkEntitiesProps {
-  /** Entities derived from grouped activities of the current live session (see utils/entityRisk). */
+  /** Entities of the current live session (see utils/entityRisk), already in priority order. */
   entities: DashboardEntity[];
   sessionLabel?: string | null;
   riskFilter?: 'ALL' | 'HIGH' | 'MEDIUM' | 'LOW';
@@ -22,6 +25,7 @@ export function NetworkEntities({
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState('');
   const [internalFilter, setInternalFilter] = useState<'ALL' | 'HIGH' | 'MEDIUM' | 'LOW'>('ALL');
+  const [showAll, setShowAll] = useState(false);
 
   const activeFilter = externalFilter !== undefined ? externalFilter : internalFilter;
   const setFilter = onRiskFilterChange || setInternalFilter;
@@ -44,237 +48,105 @@ export function NetworkEntities({
     }
     return true;
   }).slice(0, 10);
+  const shownNodes = showAll ? filteredNodes : filteredNodes.slice(0, COLLAPSED_ROWS);
 
   const getTypeIcon = (type: string) => {
+    const color = 'var(--sd-text-secondary)';
     switch (type) {
-      case 'suspicious': return <ShieldAlert size={14} color="var(--color-critical)" />;
-      case 'server': return <Server size={14} color="var(--color-live)" />;
-      case 'external': return <Activity size={14} color="var(--color-warning)" />;
-      case 'internal': default: return <Shield size={14} color="var(--primary)" />;
+      case 'suspicious': return <ShieldAlert size={14} color={color} />;
+      case 'server': return <Server size={14} color={color} />;
+      case 'external': return <Activity size={14} color={color} />;
+      case 'internal': default: return <Shield size={14} color={color} />;
     }
   };
 
+  const openEntity = (ip: string) => navigate(`/attack-prediction?ip=${encodeURIComponent(ip)}&source=entity`);
+
   if (entities.length === 0) {
     return (
-      <div id="top-risk-entities" style={{
-        background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)', padding: '20px',
-        border: highlighted ? '1.5px solid var(--color-critical)' : '1px solid var(--border-default)',
-        boxShadow: 'var(--shadow-sm)', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0,
-      }}>
-        <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>Top Risk Entities</h3>
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, color: 'var(--text-muted)', padding: '32px 0', textAlign: 'center' }}>
-          <ShieldCheck size={28} color="var(--color-live)" />
-          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-secondary)' }}>No suspicious entities detected</div>
-          <div style={{ fontSize: 12, maxWidth: 300 }}>
+      <section id="top-risk-entities" className="sd-card sd-column sd-entities" data-highlight={!!highlighted} aria-label="Top risk entities">
+        <h2 className="sd-section-title">Top risk entities</h2>
+        <div className="sd-empty">
+          <strong>No suspicious entities detected</strong>
+          <div className="sd-meta">
             {sessionLabel
               ? 'Hosts appear here only after they take part in a grouped suspicious activity.'
               : 'Start Live Monitoring — entities are scored from observed suspicious activity, not from the topology.'}
           </div>
         </div>
-      </div>
+      </section>
     );
   }
 
-  const getRiskBadge = (level: EntityRiskLevel) => {
-    if (level === 'High') {
-      return (
-        <span style={{
-          background: 'var(--color-critical-light)',
-          color: 'var(--color-critical)',
-          padding: '2px 8px',
-          borderRadius: 999,
-          fontSize: 11,
-          fontWeight: 700,
-          border: '1px solid rgba(239, 68, 68, 0.2)'
-        }}>
-          High
-        </span>
-      );
-    }
-    if (level === 'Medium') {
-      return (
-        <span style={{
-          background: 'var(--color-warning-light)',
-          color: 'var(--color-warning)',
-          padding: '2px 8px',
-          borderRadius: 999,
-          fontSize: 11,
-          fontWeight: 700,
-          border: '1px solid rgba(245, 158, 11, 0.2)'
-        }}>
-          Medium
-        </span>
-      );
-    }
-    return (
-      <span style={{
-        background: 'var(--bg-workspace)',
-        color: 'var(--text-secondary)',
-        padding: '2px 8px',
-        borderRadius: 999,
-        fontSize: 11,
-        fontWeight: 700,
-        border: '1px solid var(--border-subtle)'
-      }}>
-        Low
-      </span>
-    );
-  };
-
   return (
-    <div
-      id="top-risk-entities"
-      style={{
-        background: 'var(--bg-card)',
-        borderRadius: 'var(--radius-lg)',
-        padding: '20px',
-        border: highlighted ? '1.5px solid var(--color-critical)' : '1px solid var(--border-default)',
-        boxShadow: highlighted ? '0 0 0 3px rgba(239, 68, 68, 0.15)' : 'var(--shadow-sm)',
-        display: 'flex',
-        flexDirection: 'column',
-        height: '100%',
-        minHeight: 0,
-        transition: 'all 0.3s ease',
-      }}
-    >
+    <section id="top-risk-entities" className="sd-card sd-column sd-entities" data-highlight={!!highlighted} aria-label="Top risk entities">
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
-              Top Risk Entities
-            </h3>
-            {counts.high > 0 && (
-              <span style={{
-                background: 'var(--color-critical-light)',
-                color: 'var(--color-critical)',
-                fontSize: 10,
-                fontWeight: 800,
-                padding: '1px 6px',
-                borderRadius: 999,
-              }}>
-                {counts.high} High
-              </span>
-            )}
-          </div>
-          {/* Entities are scored from observed activity in the live session */}
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <input
-            type="text"
-            placeholder="Search IP or Role..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            style={{
-              padding: '5px 10px',
-              borderRadius: 6,
-              border: '1px solid var(--border-default)',
-              fontSize: 12,
-              outline: 'none',
-              background: 'var(--bg-input)',
-              width: 130,
-            }}
-          />
-        </div>
+      <div className="sd-card-head">
+        <h2 className="sd-section-title">Top risk entities</h2>
+        <input
+          type="text"
+          className="sd-search"
+          placeholder="Search IP or Role..."
+          aria-label="Search entities by IP or role"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+        />
       </div>
 
       {/* Filter Tabs */}
-      <div style={{ display: 'flex', gap: 6, marginBottom: 12, borderBottom: '1px solid var(--border-subtle)', paddingBottom: 8 }}>
+      <div className="sd-tabs">
         {(['ALL', 'HIGH', 'MEDIUM', 'LOW'] as const).map(tab => {
           const count = tab === 'ALL' ? counts.total : tab === 'HIGH' ? counts.high : tab === 'MEDIUM' ? counts.medium : counts.low;
-          const isActive = activeFilter === tab;
           return (
-            <button
-              key={tab}
-              onClick={() => setFilter(tab)}
-              style={{
-                background: isActive
-                  ? (tab === 'HIGH' ? 'var(--color-critical-light)' : 'var(--bg-workspace)')
-                  : 'transparent',
-                color: isActive
-                  ? (tab === 'HIGH' ? 'var(--color-critical)' : 'var(--text-primary)')
-                  : 'var(--text-muted)',
-                border: isActive
-                  ? (tab === 'HIGH' ? '1px solid var(--color-critical)' : '1px solid var(--border-default)')
-                  : '1px solid transparent',
-                borderRadius: 6,
-                padding: '3px 8px',
-                fontSize: 11,
-                fontWeight: isActive ? 700 : 500,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 5,
-                transition: 'all 0.15s ease',
-              }}
-            >
-              <span>{tab === 'ALL' ? 'All' : tab.charAt(0) + tab.slice(1).toLowerCase()}</span>
-              <span style={{
-                fontSize: 10,
-                padding: '0 4px',
-                borderRadius: 4,
-                background: isActive ? 'rgba(0,0,0,0.06)' : 'var(--bg-workspace)',
-                fontWeight: 700
-              }}>
-                {count}
-              </span>
+            <button type="button" key={tab} aria-pressed={activeFilter === tab} onClick={() => setFilter(tab)}>
+              {tab === 'ALL' ? 'All' : tab.charAt(0) + tab.slice(1).toLowerCase()}
+              <span className="sd-num">{count}</span>
             </button>
           );
         })}
       </div>
 
       {/* Table */}
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, textAlign: 'left' }}>
+      <div className="sd-table-wrap">
+        <table className="sd-table">
           <thead>
-            <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}>
-              <th style={{ padding: '8px 12px', fontWeight: 600 }}>Entity (IP)</th>
-              <th style={{ padding: '8px 12px', fontWeight: 600 }}>Risk</th>
-              <th style={{ padding: '8px 12px', fontWeight: 600 }}>Status</th>
-              <th style={{ padding: '8px 12px', fontWeight: 600 }}>Evidence</th>
+            <tr>
+              <th>Entity (IP)</th>
+              <th>Risk</th>
+              <th>Status</th>
+              <th>Evidence</th>
             </tr>
           </thead>
           <tbody>
-            {filteredNodes.length > 0 ? filteredNodes.map((node, i) => (
-              <tr 
-                key={node.id} 
-                style={{ 
-                  borderBottom: i === filteredNodes.length - 1 ? 'none' : '1px solid var(--border-subtle)',
-                  cursor: 'pointer',
-                  transition: 'background var(--transition-fast)'
-                }}
-                onMouseEnter={(e) => e.currentTarget.style.background = 'var(--bg-workspace)'}
-                onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-                onClick={() => navigate(`/attack-prediction?ip=${encodeURIComponent(node.ip)}&source=entity`)}
+            {shownNodes.length > 0 ? shownNodes.map(node => (
+              <tr
+                key={node.id}
+                tabIndex={0}
+                onClick={() => openEntity(node.ip)}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openEntity(node.ip); } }}
               >
-                <td style={{ padding: '9px 12px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <td>
+                  <span className="sd-cell-inline">
                     {getTypeIcon(node.type)}
-                    <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{node.ip}</span>
-                  </div>
-                </td>
-                <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
-                  {getRiskBadge(node.riskLevel)}
-                  <span style={{ marginLeft: 6, fontSize: 11, fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>{node.riskScore}</span>
-                </td>
-                <td style={{ padding: '9px 12px' }}>
-                  <span style={{ 
-                    fontSize: 11, 
-                    fontWeight: 600, 
-                    color: node.riskLevel === 'High' ? 'var(--color-critical)' : 'var(--text-secondary)' 
-                  }}>
-                    {node.status}
+                    <span className="sd-strong">{node.ip}</span>
                   </span>
                 </td>
-                <td style={{ padding: '9px 12px', fontSize: 11, color: 'var(--text-secondary)' }} title={node.reasons.join('\n')}>
+                <td className="sd-nowrap">
+                  <span className="sd-badge">
+                    <span className="sd-dot" style={{ '--dot': LEVEL_DOT[node.riskLevel] } as React.CSSProperties} />
+                    {node.riskLevel}
+                  </span>
+                  <span className="sd-meta sd-num" style={{ marginLeft: 6 }}>{node.riskScore}</span>
+                </td>
+                <td>{node.status}</td>
+                <td className="sd-meta" title={node.reasons.join('\n')}>
                   {node.topActivity}
-                  {node.threatCount > 1 && <span style={{ color: 'var(--text-muted)' }}> +{node.threatCount - 1}</span>}
+                  {node.threatCount > 1 && <span> +{node.threatCount - 1}</span>}
                 </td>
               </tr>
             )) : (
               <tr>
-                <td colSpan={4} style={{ padding: '24px 12px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                <td colSpan={4} className="sd-meta" style={{ textAlign: 'center', padding: '20px 10px' }}>
                   No suspicious entities {activeFilter !== 'ALL' ? `with ${activeFilter.toLowerCase()} risk` : ''} {searchTerm ? `matching "${searchTerm}"` : ''}
                 </td>
               </tr>
@@ -282,7 +154,12 @@ export function NetworkEntities({
           </tbody>
         </table>
       </div>
-    </div>
+
+      {filteredNodes.length > COLLAPSED_ROWS && (
+        <button type="button" className="sd-link" style={{ alignSelf: 'flex-start' }} aria-expanded={showAll} onClick={() => setShowAll(v => !v)}>
+          {showAll ? 'Show fewer' : `Show ${filteredNodes.length - COLLAPSED_ROWS} more`}
+        </button>
+      )}
+    </section>
   );
 }
-

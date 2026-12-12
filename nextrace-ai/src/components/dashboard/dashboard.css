@@ -1,0 +1,325 @@
+/* ═══════════════════════════════════════════════════════════════════
+   Overview Dashboard — scoped design tokens + styles.
+   Everything is scoped to .soc-dashboard (and .soc-tooltip, which is
+   portalled to <body>) so no other page is affected.
+   Light values are the default; [data-theme="dark"] overrides them.
+
+   Type scale: title 24/600 · section title 14.5/600 · metric 30/600 ·
+   body 13.5/450 · meta 12.5/450 · badge 11.5/550.
+═══════════════════════════════════════════════════════════════════ */
+
+.soc-dashboard,
+.soc-tooltip {
+  --sd-bg-card: #FFFFFF;
+  --sd-bg-elevated: #F8FAFC;
+  --sd-border: #E2E8F0;
+  --sd-border-strong: #E2E8F0;
+  --sd-text-primary: #0F172A;
+  --sd-text-secondary: #475569;
+  --sd-critical: #DC2626;
+  --sd-high: #EA580C;
+  --sd-medium: #D97706;
+  --sd-low: #16A34A;
+  --sd-accent: #1E40AF;
+  --sd-on-accent: #FFFFFF;
+  --sd-forecast: #0F766E;
+
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 13.5px;
+  font-weight: 450;
+  line-height: 1.45;
+  color: var(--sd-text-primary);
+}
+
+[data-theme="dark"] .soc-dashboard,
+[data-theme="dark"] .soc-tooltip {
+  --sd-bg-card: #0F172A;
+  --sd-bg-elevated: #1E293B;
+  --sd-border: #1E293B;
+  --sd-border-strong: #334155;
+  --sd-text-primary: #F1F5F9;
+  --sd-text-secondary: #94A3B8;
+  --sd-critical: #F87171;
+  --sd-high: #FB923C;
+  --sd-medium: #FBBF24;
+  --sd-low: #4ADE80;
+  --sd-accent: #3B82F6;
+  /* White on #3B82F6 is under 4.5:1, so the solid button takes dark text in dark mode. */
+  --sd-on-accent: #020617;
+  --sd-forecast: #2DD4BF;
+}
+
+/* The app layout owns the page background. */
+.app-content:has(> .soc-dashboard) { background: #F1F5F9; }
+[data-theme="dark"] .app-content:has(> .soc-dashboard) { background: #020617; }
+
+.soc-dashboard {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 16px;
+}
+
+.soc-dashboard :focus-visible {
+  outline: 2px solid var(--sd-accent);
+  outline-offset: 2px;
+}
+
+/* ── Header ─────────────────────────────────────────────────────── */
+.sd-header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 8px 16px; }
+.sd-title { font-size: 24px; font-weight: 600; line-height: 1.25; }
+.sd-subtitle { color: var(--sd-text-secondary); margin-top: 2px; }
+
+/* ── Layout ─────────────────────────────────────────────────────── */
+.sd-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-areas:
+    "forecast severity"
+    "kpis     kpis"
+    "entities tactics"
+    "reports  reports";
+}
+.sd-grid > * { min-width: 0; }
+.sd-area-forecast { grid-area: forecast; }
+.sd-area-severity { grid-area: severity; }
+.sd-area-kpis     { grid-area: kpis; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.sd-area-entities { grid-area: entities; }
+.sd-area-tactics  { grid-area: tactics; }
+.sd-area-reports  { grid-area: reports; }
+
+@container (max-width: 880px) {
+  .sd-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "forecast forecast"
+      "kpis     kpis"
+      "entities entities"
+      "severity tactics"
+      "reports  reports";
+  }
+}
+@container (max-width: 620px) {
+  .sd-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "forecast" "kpis" "entities" "severity" "tactics" "reports";
+  }
+  .sd-area-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ── Card + shared text ─────────────────────────────────────────── */
+.sd-card {
+  background: var(--sd-bg-card);
+  border: 1px solid var(--sd-border);
+  border-radius: 10px;
+  padding: 16px 18px;
+  height: 100%;
+  min-width: 0;
+}
+.sd-column { display: flex; flex-direction: column; gap: 12px; }
+.sd-card-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+.sd-section-title { font-size: 14.5px; font-weight: 600; line-height: 1.3; }
+.sd-meta { font-size: 12.5px; color: var(--sd-text-secondary); }
+.sd-num { font-variant-numeric: tabular-nums; }
+.sd-empty { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; text-align: center; padding: 20px 0; color: var(--sd-text-secondary); }
+.sd-empty strong { font-weight: 600; color: var(--sd-text-primary); }
+
+/* Status badge: coloured dot + primary text, so it stays readable in both themes. */
+.sd-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--sd-border-strong);
+  border-radius: 999px;
+  background: var(--sd-bg-elevated);
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--sd-text-primary);
+  white-space: nowrap;
+}
+.sd-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--dot, var(--sd-text-secondary)); }
+
+/* ── Buttons ────────────────────────────────────────────────────── */
+.sd-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid var(--sd-border-strong);
+  border-radius: 8px;
+  background: var(--sd-bg-card);
+  color: var(--sd-text-primary);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sd-btn:hover { background: var(--sd-bg-elevated); border-color: var(--sd-text-secondary); }
+.sd-btn-primary { background: var(--sd-accent); border-color: var(--sd-accent); color: var(--sd-on-accent); }
+.sd-btn-primary:hover { background: var(--sd-accent); border-color: var(--sd-accent); filter: brightness(1.1); }
+.sd-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  border: none;
+  background: none;
+  color: var(--sd-accent);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.sd-link:hover { text-decoration: underline; }
+.sd-link-urgent { gap: 6px; font-size: 13.5px; font-weight: 600; }
+/* A button and the figure that belongs to it, kept together when the row wraps */
+.sd-action-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+
+/* ── Attack forecast (primary focal point) ──────────────────────── */
+.sd-forecast { padding: 20px 22px; gap: 16px; border-color: var(--sd-border-strong); border-top: 3px solid var(--sd-forecast); }
+.sd-forecast-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: center; }
+.sd-eyebrow { font-size: 12.5px; color: var(--sd-text-secondary); }
+.sd-headline { font-size: 28px; font-weight: 600; line-height: 1.2; margin-top: 2px; }
+.sd-facts { display: flex; flex-wrap: wrap; gap: 8px 32px; margin-top: 12px; }
+.sd-facts dt { font-size: 12.5px; color: var(--sd-text-secondary); }
+.sd-facts dd { font-weight: 600; font-variant-numeric: tabular-nums; }
+.sd-explain { max-width: 52ch; margin-top: 6px; color: var(--sd-text-secondary); }
+
+.sd-chain { display: flex; gap: 4px; list-style: none; }
+.sd-chain li { flex: 1; min-width: 0; border-top: 3px solid var(--sd-border-strong); padding-top: 6px; font-size: 12.5px; color: var(--sd-text-secondary); }
+.sd-chain li span { display: block; }
+.sd-chain li .sd-chain-tag { font-size: 11.5px; font-weight: 550; }
+.sd-chain li[data-mark="current"] { border-top-color: var(--sd-text-primary); color: var(--sd-text-primary); font-weight: 600; }
+.sd-chain li[data-mark="next"] { border-top: 3px dashed var(--sd-forecast); color: var(--sd-text-primary); font-weight: 600; }
+.sd-chain li[data-mark="next"] .sd-chain-tag { color: var(--sd-forecast); }
+
+.sd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: auto; }
+
+/* Confidence indicator */
+.sd-confidence { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.sd-confidence-ring { position: relative; width: 112px; height: 112px; }
+.sd-confidence-ring span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sd-confidence-value { transition: stroke-dashoffset 300ms ease-out; }
+
+/* ── Severity rings ─────────────────────────────────────────────── */
+.sd-clickable { cursor: pointer; }
+.sd-clickable:hover { border-color: var(--sd-text-secondary); }
+.sd-severity-body { flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 20px; }
+.sd-legend { display: flex; flex-direction: column; gap: 2px; }
+.sd-legend button {
+  display: grid;
+  grid-template-columns: 8px 62px 26px 34px;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sd-text-primary);
+  font-family: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.sd-legend button[aria-disabled="true"] { color: var(--sd-text-secondary); cursor: default; }
+.sd-legend button[data-hovered="true"] { background: var(--sd-bg-elevated); }
+.sd-ring-arc { transition: stroke-dasharray 300ms ease-out; }
+
+/* ── KPI cards (quiet) ──────────────────────────────────────────── */
+.sd-kpi { padding: 12px 16px; cursor: pointer; display: flex; flex-direction: column; }
+.sd-kpi:hover { border-color: var(--sd-text-secondary); }
+.sd-kpi-label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--sd-text-secondary); white-space: nowrap; overflow: hidden; }
+.sd-kpi-label svg { flex-shrink: 0; }
+.sd-kpi-value { font-size: 30px; font-weight: 600; line-height: 1.25; margin: 2px 0; font-variant-numeric: tabular-nums; min-height: 38px; }
+.sd-kpi-value[data-text="true"] { font-size: 24px; display: flex; align-items: center; }
+.sd-kpi-caption { font-size: 12.5px; color: var(--sd-text-secondary); margin-top: auto; }
+
+.soc-tooltip { position: fixed; z-index: 9999; width: 230px; pointer-events: none; }
+.sd-tooltip-box { background: var(--sd-bg-card); border: 1px solid var(--sd-border-strong); border-radius: 8px; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16); padding: 10px 12px; display: flex; flex-direction: column; gap: 5px; }
+.sd-tooltip-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12.5px; }
+.sd-tooltip-row > span:first-child { color: var(--sd-text-secondary); }
+.sd-tooltip-row > span:last-child { display: flex; align-items: center; gap: 6px; flex-shrink: 0; white-space: nowrap; font-weight: 600; text-align: right; }
+.sd-tooltip-row > span.sd-tooltip-long:last-child { flex-shrink: 1; white-space: normal; overflow-wrap: anywhere; max-width: 140px; }
+
+/* ── Tables (entities, reports) ─────────────────────────────────── */
+.sd-table-wrap { overflow-x: auto; }
+.sd-table { width: 100%; border-collapse: collapse; text-align: left; }
+.sd-table th { padding: 6px 10px; font-size: 12.5px; font-weight: 450; color: var(--sd-text-secondary); border-bottom: 1px solid var(--sd-border); white-space: nowrap; }
+.sd-table td { padding: 9px 10px; border-bottom: 1px solid var(--sd-border); vertical-align: middle; }
+.sd-table tbody tr:last-child td { border-bottom: none; }
+.sd-table tbody tr[tabindex] { cursor: pointer; }
+.sd-table tbody tr[tabindex]:hover { background: var(--sd-bg-elevated); }
+.sd-strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+.sd-nowrap { white-space: nowrap; }
+.sd-cell-inline { display: inline-flex; align-items: center; gap: 8px; }
+
+.sd-entities[data-highlight="true"] { border-color: var(--sd-critical); outline: 1px solid var(--sd-critical); }
+.sd-search {
+  width: 160px;
+  padding: 6px 10px;
+  border: 1px solid var(--sd-border-strong);
+  border-radius: 8px;
+  background: var(--sd-bg-elevated);
+  color: var(--sd-text-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+}
+.sd-search::placeholder { color: var(--sd-text-secondary); }
+.sd-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.sd-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sd-text-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.sd-tabs button[aria-pressed="true"] { background: var(--sd-bg-elevated); border-color: var(--sd-border-strong); color: var(--sd-text-primary); font-weight: 600; }
+
+/* ── Attack categories ──────────────────────────────────────────── */
+.sd-tactics { display: flex; flex-direction: column; list-style: none; }
+.sd-tactics li + li { border-top: 1px solid var(--sd-border); }
+.sd-tactics button {
+  display: block;
+  width: 100%;
+  padding: 8px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sd-text-primary);
+  font-family: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.sd-tactics button:hover { background: var(--sd-bg-elevated); }
+.sd-tactic-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.sd-tactic-row > :first-child { font-weight: 600; min-width: 0; }
+.sd-tactic-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--sd-text-secondary); }
+
+/* ── Latest reports (collapsed by default) ──────────────────────── */
+.sd-disclosure {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--sd-text-primary);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .soc-dashboard *, .soc-tooltip * { transition: none !important; animation: none !important; }
+}

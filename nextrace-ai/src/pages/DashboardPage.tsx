@@ -1,54 +1,84 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { AttackForecast } from '@/components/dashboard/AttackForecast';
 import { NetworkEntities } from '@/components/dashboard/NetworkEntities';
 import { LatestReports } from '@/components/dashboard/LatestReports';
-import { ThreatBreakdown, tacticBreakdown } from '@/components/dashboard/ThreatBreakdown';
-import { kpiData } from '@/data/mockData';
+import { SeverityBreakdown, AttackCategories, tacticBreakdown } from '@/components/dashboard/ThreatBreakdown';
 import { useLiveStore } from '@/store/liveStore';
 import { useAlertStore } from '@/store/alertStore';
-import { deriveRiskEntities } from '@/utils/entityRisk';
-import { significantActivities } from '@/lib/activityGrouping';
+import { useSessionAlerts } from '@/lib/useSessionAlerts';
+import { deriveRiskEntities, type DashboardEntity, type EntityRiskLevel } from '@/utils/entityRisk';
+import { significantActivities, SEVERITY_RANK, type GroupedActivity } from '@/lib/activityGrouping';
 import {
   ShieldAlert, Shield, Crosshair, CheckCircle
 } from 'lucide-react';
+import '@/components/dashboard/dashboard.css';
+
+// Card identity only (label); every value is computed below from the current run.
+const KPI_CARDS = [
+  { id: 'alerts', label: 'Total Alerts' },
+  { id: 'entities', label: 'High-Risk Entities' },
+  { id: 'tactic', label: 'Top Attack Tactic' },
+  { id: 'resolutions', label: 'Recent Resolutions' },
+] as const;
 
 const kpiIcons = [
-  <ShieldAlert size={20} />,
-  <Shield size={20} />,
-  <Crosshair size={20} />,
-  <CheckCircle size={20} />,
+  <ShieldAlert size={14} aria-hidden="true" />,
+  <Shield size={14} aria-hidden="true" />,
+  <Crosshair size={14} aria-hidden="true" />,
+  <CheckCircle size={14} aria-hidden="true" />,
 ];
+
+const LEVEL_RANK: Record<EntityRiskLevel, number> = { High: 2, Medium: 1, Low: 0 };
+
+// High risk first, then worst activity severity, then the newest activity to appear, then score.
+// firstSeen, not lastSeen: lastSeen moves with every packet batch and would keep swapping rows.
+function orderEntities(entities: DashboardEntity[], activities: GroupedActivity[]): DashboardEntity[] {
+  const byId = new Map(activities.map(a => [a.id, a]));
+  const priority = (e: DashboardEntity) => {
+    const own = e.activityIds.flatMap(id => byId.get(id) ?? []);
+    return {
+      level: LEVEL_RANK[e.riskLevel],
+      severity: Math.max(0, ...own.map(a => SEVERITY_RANK[a.severity])),
+      newest: Math.max(0, ...own.map(a => a.firstSeen)),
+    };
+  };
+  return [...entities].sort((x, y) => {
+    const a = priority(x), b = priority(y);
+    return b.level - a.level || b.severity - a.severity || b.newest - a.newest
+      || y.riskScore - x.riskScore || x.ip.localeCompare(y.ip);
+  });
+}
 
 export function DashboardPage() {
   const navigate = useNavigate();
   const { session, activities, runId } = useLiveStore();
-  const { stats, alerts, fetchStats, fetchAlerts } = useAlertStore();
+  // Alerts of the current live run only (the backend keeps alerts from earlier runs too)
+  const { stats, alerts } = useSessionAlerts();
   const [entityRiskFilter, setEntityRiskFilter] = useState<'ALL' | 'HIGH' | 'MEDIUM' | 'LOW'>('ALL');
   const [highlightEntities, setHighlightEntities] = useState(false);
   const isLive = session?.running ?? false;
 
-  useEffect(() => {
-    fetchStats();
-    fetchAlerts();
-  }, [fetchStats, fetchAlerts]);
 
   // Top Risk Entities: derived only from grouped activities observed in the current live session
   const { entities, counts: entityCounts } = useMemo(() => deriveRiskEntities(activities), [activities]);
+  // One order for the table and the "Top Entity IP" hover
+  const rankedEntities = useMemo(() => orderEntities(entities, activities), [entities, activities]);
 
-  // Attack categories (MITRE tactic per grouped activity). The Top Tactic KPI and the category chart
-  // share this ranking: most activities first, then most events.
+  // Attack categories (MITRE tactic per grouped activity). The Top Tactic KPI takes the most active
+  // one (most activities, then events); the category list orders the same tactics by severity.
   const significant = useMemo(() => significantActivities(activities), [activities]);
   const tactics = useMemo(() => tacticBreakdown(significant), [significant]);
 
-  // While a live session runs, refresh alert counts often so the KPIs track new alerts promptly
-  useEffect(() => {
-    if (!isLive) return;
-    const t = setInterval(() => { fetchStats(); fetchAlerts(); }, 3000);
-    return () => clearInterval(t);
-  }, [isLive, fetchStats, fetchAlerts]);
+
+  // The alert store keeps its filters for the whole session, so one left over from an earlier visit
+  // would hide the alerts asked for here. Clear them first; the URL then applies its own.
+  const openAlerts = (url: string) => {
+    useAlertStore.getState().resetFilters();
+    navigate(url);
+  };
 
   const handleKpiClick = (kpiId: string, defaultLink: string) => {
     if (kpiId === 'entities') {
@@ -57,51 +87,61 @@ export function DashboardPage() {
       setHighlightEntities(true);
       const el = document.getElementById('top-risk-entities');
       if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
       }
       setTimeout(() => setHighlightEntities(false), 2000);
       return;
     }
     if (kpiId === 'resolutions') {
-      navigate('/alerts?filter=RESOLVED');
+      openAlerts('/alerts?filter=RESOLVED');
+      return;
+    }
+    if (kpiId === 'alerts') {
+      openAlerts(defaultLink);
       return;
     }
     navigate(defaultLink);
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: '100%' }}>
-      {/* Header */}
+    <div className="soc-dashboard">
       <DashboardHeader />
 
-      {/* KPI Cards */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-          gap: 12,
-          flexShrink: 0,
-        }}
-      >
-        {kpiData.map((kpi, i) => {
+      <div className="sd-grid">
+        {/* Primary focal point: the forecast and the next decision */}
+        <div className="sd-area-forecast">
+          <AttackForecast alerts={alerts} onReviewAlerts={sev => openAlerts(`/alerts?severity=${sev}`)} />
+        </div>
+
+        <div className="sd-area-severity">
+          <SeverityBreakdown
+            alertStats={stats}
+            onSeverityClick={sev => openAlerts(`/alerts?severity=${sev}`)}
+            onAllAlertsClick={() => openAlerts('/alerts?severity=ALL')}
+          />
+        </div>
+
+        <div className="sd-area-kpis">
+        {KPI_CARDS.map((kpi, i) => {
           const links = ['/alerts', '/live-monitoring', '/attack-prediction', '/reports'];
 
-          let val = kpi.value;
-          let comp = kpi.comparison;
-          let hoverDetails = kpi.hoverDetails;
+          let val: string | number = 0;
+          let comp = '';
+          let hoverDetails: React.ComponentProps<typeof KpiCard>['hoverDetails'];
 
           if (kpi.id === 'alerts') {
-            val = stats?.total ?? alerts.length;
-            const unresolved = (stats?.open ?? 0) + (stats?.in_progress ?? 0);
+            val = stats.total;
+            const unresolved = stats.open + stats.in_progress;
             comp = unresolved === 0 ? 'none unresolved' : unresolved === val ? 'unresolved threats' : `${unresolved} still unresolved`;
             const latest = [...alerts].sort((x, y) => Date.parse(y.created_at) - Date.parse(x.created_at))[0];
             hoverDetails = {
               title: 'Alert summary',
               items: [
-                { label: 'Total Alerts', value: stats?.total ?? alerts.length },
+                { label: 'Total Alerts', value: stats.total },
                 { label: 'Unresolved', value: unresolved, highlight: 'warning' as const },
-                { label: 'Critical', value: stats?.critical ?? 0, highlight: 'critical' as const },
-                { label: 'High', value: stats?.high ?? 0, highlight: 'warning' as const },
+                { label: 'Critical', value: stats.critical, highlight: 'critical' as const },
+                { label: 'High', value: stats.high, highlight: 'warning' as const },
                 { label: 'Latest', value: latest?.title ?? 'None yet' },
               ],
             };
@@ -115,7 +155,7 @@ export function DashboardPage() {
                 { label: 'High-Risk Entities', value: entityCounts.high },
                 { label: 'Suspicious Sources', value: entities.filter(e => e.status !== 'Targeted asset').length, highlight: 'critical' as const },
                 { label: 'Targeted Assets', value: entities.filter(e => e.status === 'Targeted asset').length, highlight: 'warning' as const },
-                { label: 'Top Entity IP', value: entities.find(e => e.riskLevel === 'High')?.ip || 'None', highlight: 'primary' as const },
+                { label: 'Top Entity IP', value: rankedEntities.find(e => e.riskLevel === 'High')?.ip || 'None', highlight: 'primary' as const },
                 { label: 'Total Tracked', value: entityCounts.total },
               ]
             };
@@ -123,21 +163,21 @@ export function DashboardPage() {
             const top = tactics[0];
             val = top?.stage ?? '—';
             comp = top
-              ? `${top.activities} activit${top.activities === 1 ? 'y' : 'ies'} · ${top.events.toLocaleString()} events`
+              ? `Most active · ${top.activities} activit${top.activities === 1 ? 'y' : 'ies'} · ${top.events.toLocaleString()} events`
               : 'no attack activity observed';
             hoverDetails = {
               title: 'Events by tactic',
               items: tactics.length
-                ? tactics.map((t, idx) => ({ label: t.stage, value: `${t.activities} · ${t.events.toLocaleString()} ev`, highlight: idx === 0 ? 'critical' as const : undefined }))
+                ? tactics.map(t => ({ label: t.stage, value: `${t.activities} · ${t.events.toLocaleString()} ev` }))
                 : [{ label: 'Status', value: 'No attack activity observed', highlight: 'primary' as const }],
             };
           } else if (kpi.id === 'resolutions') {
-            val = stats?.resolved ?? 0;
+            val = stats.resolved;
             comp = 'resolved alerts';
             hoverDetails = {
               title: 'Recent Resolutions',
               items: [
-                { label: 'Total Resolved', value: String(stats?.resolved ?? 0), highlight: 'live' as const }
+                { label: 'Total Resolved', value: String(stats.resolved), highlight: 'live' as const }
               ]
             };
           }
@@ -148,101 +188,36 @@ export function DashboardPage() {
               label={kpi.label}
               value={val}
               comparison={comp}
-              color={kpi.color as 'critical' | 'warning' | 'primary' | 'secondary'}
               icon={kpiIcons[i]}
-              delay={i * 80}
               hoverDetails={hoverDetails}
               onClick={() => handleKpiClick(kpi.id, links[i])}
             />
           );
         })}
-      </div>
-
-      {/* Forecast (left) · Top risk entities + latest reports (right); fills the rest of the screen */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
-          gridTemplateRows: 'minmax(0, 1fr)',
-          gap: 16,
-          flex: 1,
-          minHeight: 640,
-        }}
-      >
-        {/* Left: forecast at its natural height, reports fill the rest · Right: risk entities full height */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0, minHeight: 0 }}>
-          <div style={{ flexShrink: 0 }}>
-            <AttackForecast />
-          </div>
-          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-            <LatestReports />
-          </div>
         </div>
-        <div style={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ flexShrink: 0 }}>
-            <ThreatBreakdown
-              tactics={tactics}
-              alertStats={stats}
-              onTacticClick={t => navigate(`/live-monitoring?focus=${encodeURIComponent(t.topActivityId)}`)}
-              onSeverityClick={sev => navigate(`/alerts?severity=${sev}`)}
-              onAllAlertsClick={() => navigate('/alerts?severity=ALL')}
-            />
-          </div>
-          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+
+        <div className="sd-area-entities">
           <NetworkEntities
-            entities={entities}
+            entities={rankedEntities}
             sessionLabel={runId ? `${runId}${isLive ? '' : ' (stopped)'}` : null}
             riskFilter={entityRiskFilter}
             onRiskFilterChange={setEntityRiskFilter}
             highlighted={highlightEntities}
           />
-          </div>
+        </div>
+
+        <div className="sd-area-tactics">
+          <AttackCategories
+            tactics={tactics}
+            activities={significant}
+            onTacticClick={t => navigate(`/live-monitoring?focus=${encodeURIComponent(t.topActivityId)}`)}
+          />
+        </div>
+
+        <div className="sd-area-reports">
+          <LatestReports />
         </div>
       </div>
-
-      {/* Footer */}
-      <footer
-        style={{
-          borderTop: '1px solid var(--border-subtle)',
-          padding: '12px 0 0',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 12,
-          flexShrink: 0,
-        }}
-      >
-        <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 500 }}>
-          <strong style={{ color: 'var(--primary)' }}>NEXTRACE AI</strong>
-          &nbsp;|&nbsp;Network Attack Forecasting &amp; Forensic Intelligence
-        </div>
-        <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
-          {['Documentation', 'Support', 'Feedback'].map((link) => (
-            <a
-              key={link}
-              href="#"
-              style={{ fontSize: 12, color: 'var(--text-muted)', textDecoration: 'none', fontWeight: 500 }}
-              onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--primary)')}
-              onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-muted)')}
-            >
-              {link}
-            </a>
-          ))}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--color-live)', fontWeight: 600 }}>
-            <div
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: '50%',
-                background: 'var(--color-live)',
-                animation: 'pulse-dot 2s infinite',
-              }}
-            />
-            All Systems Operational
-          </div>
-        </div>
-      </footer>
     </div>
   );
 }

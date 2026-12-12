@@ -1,11 +1,5 @@
-import { useState, useMemo } from 'react';
-import {
-  Shield,
-  Search,
-  Layers,
-  BookOpen,
-  X
-} from 'lucide-react';
+import { useState, useMemo, useEffect, useId } from 'react';
+import { Search, X } from 'lucide-react';
 import { useSimplifiedSimulatorStore } from '@/store/simplifiedSimulatorStore';
 
 interface MitreMatrixTechnique {
@@ -159,15 +153,30 @@ const MITRE_TACTICAL_COLUMNS: { tactic: string; techniques: MitreMatrixTechnique
   }
 ];
 
+type TechniqueStatus = 'executed' | 'candidate' | 'projected' | 'monitored';
+
+// Solid pill per status; card weight is set by the matching .fs-tech modifier.
+const STATUS_BADGE: Record<TechniqueStatus, { label: string; tone: string }> = {
+  executed: { label: 'Executed', tone: 'critical' },
+  candidate: { label: 'Next target', tone: 'open' },
+  projected: { label: 'Projected', tone: 'future' },
+  monitored: { label: 'Monitored', tone: 'outline' },
+};
+
+function StatusBadge({ status }: { status: TechniqueStatus }) {
+  const { label, tone } = STATUS_BADGE[status];
+  return <span className={`fs-badge fs-badge--${tone}`}>{label}</span>;
+}
+
 export function MitreMappingView() {
-  const { attackChain, candidateEdges, projectedPlan } = useSimplifiedSimulatorStore();
+  const { status: simStatus, attackChain, candidateEdges, projectedPlan } = useSimplifiedSimulatorStore();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTactic, setSelectedTactic] = useState<string>('ALL');
 
   // Map execution status for each technique
   const techniqueStatusMap = useMemo(() => {
     const map = new Map<string, {
-      status: 'executed' | 'candidate' | 'projected' | 'monitored';
+      status: TechniqueStatus;
       step?: number;
       target?: string;
       confidence?: number;
@@ -179,8 +188,8 @@ export function MitreMappingView() {
       map.set(id, { status: 'executed', step: step.step, target: step.targetId, confidence: step.confidence });
     });
 
-    // Check immediate candidate
-    if (candidateEdges.length > 0) {
+    // Check immediate candidate (a completed run has no next target)
+    if (simStatus !== 'completed' && candidateEdges.length > 0) {
       const best = candidateEdges[0];
       const id = best.techniqueId || best.technique.split(':')[0].trim();
       if (!map.has(id) || map.get(id)?.status !== 'executed') {
@@ -197,17 +206,14 @@ export function MitreMappingView() {
     });
 
     return map;
-  }, [attackChain, candidateEdges, projectedPlan]);
+  }, [simStatus, attackChain, candidateEdges, projectedPlan]);
 
   // Flattened techniques list for the table
   const allTechniques = useMemo(() => {
-    const list: (MitreMatrixTechnique & { statusInfo: ReturnType<typeof techniqueStatusMap.get> })[] = [];
+    const list: (MitreMatrixTechnique & { status: TechniqueStatus })[] = [];
     MITRE_TACTICAL_COLUMNS.forEach(col => {
       col.techniques.forEach(t => {
-        list.push({
-          ...t,
-          statusInfo: techniqueStatusMap.get(t.id) || { status: 'monitored' }
-        });
+        list.push({ ...t, status: techniqueStatusMap.get(t.id)?.status ?? 'monitored' });
       });
     });
     return list;
@@ -223,176 +229,62 @@ export function MitreMappingView() {
       return matchesSearch && matchesTactic;
     });
   }, [allTechniques, searchTerm, selectedTactic]);
-  const [selectedTechnique, setSelectedTechnique] = useState<any | null>(null);
+
+  // Held by id so an open dialog follows the status while the simulation advances.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedTechnique = allTechniques.find(t => t.id === selectedId);
+  const titleId = useId();
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedId]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minWidth: 0 }}>
-      {/* Header Banner */}
-      <div style={{
-        background: 'linear-gradient(135deg, rgba(239,68,68,0.06), rgba(245,158,11,0.06))',
-        border: '1.5px solid rgba(239,68,68,0.2)',
-        borderRadius: 12,
-        padding: '16px 20px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: 16,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <div style={{
-            width: 44, height: 44, borderRadius: 10,
-            background: '#dc2626', color: 'white',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            boxShadow: '0 4px 12px rgba(220,38,38,0.3)', flexShrink: 0
-          }}>
-            <Shield size={22} />
+    <div className="fs-mitre">
+      {/* Header and legend */}
+      <div className="fs-card fs-mitre__intro">
+        <div>
+          <div className="fs-heading">
+            <h2 className="fs-label">MITRE ATT&CK matrix and tactical mapping</h2>
+            <span className="fs-badge fs-badge--outline">Enterprise matrix v14</span>
           </div>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <h2 style={{ fontSize: 16, fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>
-                MITRE ATT&CK Matrix & Tactical Mapping
-              </h2>
-              <span style={{
-                fontSize: 10, fontWeight: 800, padding: '2px 8px', borderRadius: 999,
-                background: '#fee2e2', color: '#dc2626', border: '1px solid #fecaca',
-              }}>
-                ENTERPRISE MATRIX v14
-              </span>
-            </div>
-            <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '4px 0 0' }}>
-              Full cross-mapping of observed adversary progression, predicted lateral jumps, and SOC mitigation playbooks.
-            </p>
-          </div>
+          <p className="fs-meta">
+            Full cross-mapping of observed adversary progression, predicted lateral jumps, and SOC mitigation playbooks.
+          </p>
         </div>
 
-        {/* Legend */}
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', fontSize: 11, fontWeight: 700 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#dc2626' }} />
-            <span style={{ color: '#dc2626' }}>Executed / Compromised</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#f59e0b' }} />
-            <span style={{ color: '#d97706' }}>Active Prediction (Next Step)</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#8b5cf6' }} />
-            <span style={{ color: '#6d28d9' }}>Projected Vector</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--border-default)' }} />
-            <span style={{ color: 'var(--text-muted)' }}>Monitored Substrate</span>
-          </div>
-        </div>
+        <ul className="fs-legend fs-meta">
+          <li><span className="fs-swatch fs-swatch--confirmed" />Executed / compromised</li>
+          <li><span className="fs-swatch fs-swatch--candidate" />Active prediction (next step)</li>
+          <li><span className="fs-swatch fs-swatch--projected" />Projected vector</li>
+          <li><span className="fs-swatch fs-swatch--baseline" />Monitored</li>
+        </ul>
       </div>
 
-      {/* ── Interactive ATT&CK Matrix Grid ── */}
-      <div>
-        <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-primary)', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Layers size={15} color="var(--primary)" /> Tactical Progression Matrix
-        </div>
-        <div style={{ width: '100%', overflowX: 'auto', paddingBottom: 8 }}>
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: `repeat(${MITRE_TACTICAL_COLUMNS.length}, minmax(210px, 1fr))`,
-            gap: 12,
-            minWidth: 'max-content',
-          }}>
-            {MITRE_TACTICAL_COLUMNS.map((col, idx) => (
-              <div
-                key={idx}
-                style={{
-                  background: 'var(--bg-card)',
-                  borderRadius: 10,
-                  border: '1px solid var(--border-default)',
-                  overflow: 'hidden',
-                  display: 'flex',
-                  flexDirection: 'column',
-                }}
-              >
-                {/* Column Header */}
-                <div style={{
-                  background: 'var(--bg-workspace)',
-                  padding: '10px 12px',
-                  borderBottom: '1px solid var(--border-subtle)',
-                  fontSize: 12,
-                  fontWeight: 800,
-                  color: 'var(--text-primary)',
-                  textAlign: 'center',
-                  letterSpacing: '-0.2px'
-                }}>
-                  {col.tactic}
-                </div>
-
-                {/* Column Techniques */}
-                <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
-                  {col.techniques.map((tech) => {
-                    const statusInfo = techniqueStatusMap.get(tech.id);
-                    const isExecuted = statusInfo?.status === 'executed';
-                    const isCandidate = statusInfo?.status === 'candidate';
-                    const isProjected = statusInfo?.status === 'projected';
-
-                    let border = 'var(--border-subtle)';
-                    let bg = 'var(--bg-workspace)';
-                    let titleColor = 'var(--text-primary)';
-                    let badge = null;
-
-                    if (isExecuted) {
-                      border = '#dc2626';
-                      bg = '#fef2f2';
-                      titleColor = '#991b1b';
-                      badge = (
-                        <span style={{ fontSize: 8, fontWeight: 800, padding: '1px 6px', borderRadius: 4, background: '#dc2626', color: 'white' }}>
-                          EXECUTED
-                        </span>
-                      );
-                    } else if (isCandidate) {
-                      border = '#f59e0b';
-                      bg = '#fffbeb';
-                      titleColor = '#92400e';
-                      badge = (
-                        <span style={{ fontSize: 8, fontWeight: 800, padding: '1px 6px', borderRadius: 4, background: '#f59e0b', color: 'white' }}>
-                          NEXT TARGET
-                        </span>
-                      );
-                    } else if (isProjected) {
-                      border = '#8b5cf6';
-                      bg = '#f5f3ff';
-                      titleColor = '#6d28d9';
-                      badge = (
-                        <span style={{ fontSize: 8, fontWeight: 800, padding: '1px 6px', borderRadius: 4, background: '#8b5cf6', color: 'white' }}>
-                          PROJECTED
-                        </span>
-                      );
-                    }
-
+      {/* ── ATT&CK Matrix Grid ── */}
+      <div style={{ minWidth: 0 }}>
+        <h3 className="fs-label">Tactical progression matrix</h3>
+        <div className="fs-matrix-scroll">
+          <div className="fs-matrix">
+            {MITRE_TACTICAL_COLUMNS.map(col => (
+              <div key={col.tactic} className="fs-card fs-matrix__col">
+                <div className="fs-item-title fs-matrix__tactic">{col.tactic}</div>
+                <div className="fs-matrix__list">
+                  {col.techniques.map(tech => {
+                    const status = techniqueStatusMap.get(tech.id)?.status ?? 'monitored';
                     return (
-                      <div
-                        key={tech.id}
-                        style={{
-                          background: bg,
-                          border: `1.5px solid ${border}`,
-                          borderRadius: 8,
-                          padding: '10px 10px',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 4,
-                          transition: 'all 0.15s ease',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--primary)', fontFamily: 'var(--font-mono)' }}>
-                            {tech.id}
-                          </span>
-                          {badge}
+                      <div key={tech.id} className={`fs-tech fs-tech--${status}`}>
+                        <div className="fs-tech__top">
+                          <span className="fs-mono">{tech.id}</span>
+                          {status !== 'monitored' && <StatusBadge status={status} />}
                         </div>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: titleColor, lineHeight: 1.3 }}>
-                          {tech.name}
-                        </div>
-                        <div style={{ fontSize: 9, color: 'var(--text-muted)', marginTop: 2 }}>
-                          Asset: {tech.defaultHost}
-                        </div>
+                        <div className="fs-item-title">{tech.name}</div>
+                        <div className="fs-meta">Asset: {tech.defaultHost}</div>
                       </div>
                     );
                   })}
@@ -403,47 +295,28 @@ export function MitreMappingView() {
         </div>
       </div>
 
-      {/* ── Filter Bar & Comprehensive Mapping Table ── */}
-      <div style={{
-        background: 'var(--bg-card)',
-        borderRadius: 12,
-        border: '1px solid var(--border-default)',
-        padding: 16,
-        boxShadow: 'var(--shadow-sm)',
-        minWidth: 0,
-      }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <BookOpen size={16} color="var(--primary)" />
-            <h3 style={{ fontSize: 14, fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>
-              Technique Details & Defensive Playbook Mapping
-            </h3>
-          </div>
+      {/* ── Filter Bar & Mapping Table ── */}
+      <div className="fs-card">
+        <div className="fs-row" style={{ flexWrap: 'wrap' }}>
+          <h3 className="fs-label">Technique details and defensive playbook</h3>
 
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <div style={{ position: 'relative', width: 220 }}>
-              <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+          <div className="fs-filters">
+            <div className="fs-search">
+              <Search size={14} aria-hidden="true" />
               <input
                 type="text"
+                aria-label="Search techniques"
                 placeholder="Search technique or CVE..."
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
-                style={{
-                  width: '100%', padding: '6px 10px 6px 30px', borderRadius: 6,
-                  border: '1px solid var(--border-default)', background: 'var(--bg-workspace)',
-                  fontSize: 12, color: 'var(--text-primary)'
-                }}
               />
             </div>
 
             <select
+              className="fs-select"
+              aria-label="Filter by tactic"
               value={selectedTactic}
               onChange={e => setSelectedTactic(e.target.value)}
-              style={{
-                padding: '6px 10px', borderRadius: 6,
-                border: '1px solid var(--border-default)', background: 'var(--bg-workspace)',
-                fontSize: 12, color: 'var(--text-primary)'
-              }}
             >
               <option value="ALL">All Tactics</option>
               {MITRE_TACTICAL_COLUMNS.map(c => (
@@ -454,139 +327,86 @@ export function MitreMappingView() {
         </div>
 
         {/* Table */}
-        <div style={{ overflowX: 'auto', overflowY: 'auto', maxHeight: 350, border: '1px solid var(--border-subtle)', borderRadius: 8 }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-            <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
-              <tr style={{ background: 'var(--bg-workspace)', textAlign: 'left', boxShadow: '0 2px 0 var(--border-default)' }}>
-                <th style={{ padding: '10px 12px', fontWeight: 800, color: 'var(--text-secondary)' }}>ID</th>
-                <th style={{ padding: '10px 12px', fontWeight: 800, color: 'var(--text-secondary)' }}>Technique & Tactic</th>
-                <th style={{ padding: '10px 12px', fontWeight: 800, color: 'var(--text-secondary)' }}>Target Entity</th>
-                <th style={{ padding: '10px 12px', fontWeight: 800, color: 'var(--text-secondary)' }}>Status</th>
-                <th style={{ padding: '10px 12px', fontWeight: 800, color: 'var(--text-secondary)' }}>Detection Telemetry</th>
-                <th style={{ padding: '10px 12px', fontWeight: 800, color: 'var(--text-secondary)' }}>SOC Playbook Mitigation</th>
+        <div className="fs-table-scroll">
+          <table className="fs-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Technique and tactic</th>
+                <th>Target entity</th>
+                <th>Status</th>
+                <th>Detection telemetry</th>
+                <th>SOC playbook mitigation</th>
               </tr>
             </thead>
             <tbody>
-              {filteredTechniques.map((tech) => {
-                const s = tech.statusInfo;
-                const isExecuted = s?.status === 'executed';
-                const isCandidate = s?.status === 'candidate';
-                const isProjected = s?.status === 'projected';
-
-                return (
-                  <tr 
-                    key={tech.id} 
-                    onClick={() => setSelectedTechnique(tech)}
-                    style={{ borderBottom: '1px solid var(--border-subtle)', background: isExecuted ? 'rgba(239,68,68,0.02)' : 'transparent', cursor: 'pointer' }}
-                  >
-                    <td style={{ padding: '12px 12px', fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--primary)' }}>
-                      {tech.id}
-                    </td>
-                    <td style={{ padding: '12px 12px' }}>
-                      <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{tech.name}</div>
-                      <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{tech.tactic}</div>
-                    </td>
-                    <td style={{ padding: '12px 12px', color: 'var(--text-secondary)', fontWeight: 600 }}>
-                      {tech.defaultHost}
-                    </td>
-                    <td style={{ padding: '12px 12px' }}>
-                      {isExecuted ? (
-                        <span style={{ fontSize: 10, fontWeight: 800, padding: '3px 8px', borderRadius: 999, background: '#fee2e2', color: '#dc2626' }}>
-                          ✓ EXECUTED
-                        </span>
-                      ) : isCandidate ? (
-                        <span style={{ fontSize: 10, fontWeight: 800, padding: '3px 8px', borderRadius: 999, background: '#fef3c7', color: '#d97706' }}>
-                          ⚡ NEXT TARGET
-                        </span>
-                      ) : isProjected ? (
-                        <span style={{ fontSize: 10, fontWeight: 800, padding: '3px 8px', borderRadius: 999, background: '#ede9fe', color: '#6d28d9' }}>
-                          🔮 PROJECTED
-                        </span>
-                      ) : (
-                        <span style={{ fontSize: 10, fontWeight: 700, padding: '3px 8px', borderRadius: 999, background: 'var(--bg-workspace)', color: 'var(--text-muted)' }}>
-                          MONITORED
-                        </span>
-                      )}
-                    </td>
-                    <td style={{ padding: '12px 12px', color: 'var(--text-secondary)', fontSize: 11, maxWidth: 280, lineHeight: 1.4 }}>
-                      {tech.detection}
-                    </td>
-                    <td style={{ padding: '12px 12px', color: '#047857', fontSize: 11, maxWidth: 300, lineHeight: 1.4, fontWeight: 600 }}>
-                      {tech.mitigation}
-                    </td>
-                  </tr>
-                );
-              })}
+              {filteredTechniques.map(tech => (
+                <tr
+                  key={tech.id}
+                  className={tech.status === 'executed' ? 'fs-tr--executed' : undefined}
+                  tabIndex={0}
+                  onClick={() => setSelectedId(tech.id)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedId(tech.id);
+                    }
+                  }}
+                >
+                  <td className="fs-mono fs-td--strong">{tech.id}</td>
+                  <td>
+                    <div className="fs-item-title">{tech.name}</div>
+                    <div className="fs-meta">{tech.tactic}</div>
+                  </td>
+                  <td>{tech.defaultHost}</td>
+                  <td><StatusBadge status={tech.status} /></td>
+                  <td style={{ maxWidth: 280 }}>{tech.detection}</td>
+                  <td className="fs-td--strong" style={{ maxWidth: 300 }}>{tech.mitigation}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
+          {filteredTechniques.length === 0 && <div className="fs-meta fs-empty">No techniques match this filter.</div>}
         </div>
       </div>
 
       {/* ── Technique Details Modal ── */}
       {selectedTechnique && (
-        <div 
-          onClick={() => setSelectedTechnique(null)}
-          style={{
-            position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-            background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)',
-            zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: 24
-          }}
-        >
-          <div 
+        <div className="fs-backdrop" onClick={() => setSelectedId(null)}>
+          <div
+            className="fs-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
             onClick={e => e.stopPropagation()}
-            style={{
-              background: 'var(--bg-card)', width: '100%', maxWidth: 600,
-              borderRadius: 12, border: '1px solid var(--border-default)',
-              boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
-              display: 'flex', flexDirection: 'column',
-              overflow: 'hidden'
-            }}
           >
-            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--bg-workspace)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <div style={{ padding: '4px 8px', background: 'rgba(99,102,241,0.1)', color: 'var(--primary)', borderRadius: 6, fontWeight: 800, fontFamily: 'var(--font-mono)', fontSize: 13 }}>
-                  {selectedTechnique.id}
-                </div>
-                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--text-primary)' }}>{selectedTechnique.name}</h3>
-                {(() => {
-                  const s = selectedTechnique.statusInfo;
-                  const isExecuted = s?.status === 'executed';
-                  const isCandidate = s?.status === 'candidate';
-                  const isProjected = s?.status === 'projected';
-                  
-                  if (isExecuted) {
-                    return <span style={{ fontSize: 10, fontWeight: 800, padding: '3px 8px', borderRadius: 999, background: '#fee2e2', color: '#dc2626' }}>✓ EXECUTED</span>;
-                  } else if (isCandidate) {
-                    return <span style={{ fontSize: 10, fontWeight: 800, padding: '3px 8px', borderRadius: 999, background: '#fef3c7', color: '#d97706' }}>⚡ NEXT TARGET</span>;
-                  } else if (isProjected) {
-                    return <span style={{ fontSize: 10, fontWeight: 800, padding: '3px 8px', borderRadius: 999, background: '#ede9fe', color: '#6d28d9' }}>🔮 PROJECTED</span>;
-                  } else {
-                    return <span style={{ fontSize: 10, fontWeight: 700, padding: '3px 8px', borderRadius: 999, background: 'var(--border-default)', color: 'var(--text-muted)' }}>MONITORED</span>;
-                  }
-                })()}
+            <div className="fs-modal__head">
+              <div className="fs-modal__heading">
+                <span className="fs-mono">{selectedTechnique.id}</span>
+                <h3 className="fs-item-title" id={titleId}>{selectedTechnique.name}</h3>
+                <StatusBadge status={selectedTechnique.status} />
               </div>
-              <button onClick={() => setSelectedTechnique(null)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
-                <X size={20} />
+              <button type="button" className="fs-icon-btn" onClick={() => setSelectedId(null)} aria-label="Close technique details" autoFocus>
+                <X size={16} />
               </button>
             </div>
-            
-            <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16, overflowY: 'auto', maxHeight: '70vh' }}>
+
+            <div className="fs-modal__body">
               <div>
-                <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 6 }}>Description</div>
-                <div style={{ fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.5 }}>{selectedTechnique.description}</div>
+                <div className="fs-label">SOC playbook mitigation</div>
+                <div className="fs-item-title">{selectedTechnique.mitigation}</div>
               </div>
               <div>
-                <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 6 }}>Target Asset Type</div>
-                <div style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 600 }}>{selectedTechnique.defaultHost}</div>
+                <div className="fs-label">Detection telemetry</div>
+                <div className="fs-text">{selectedTechnique.detection}</div>
               </div>
-              <div style={{ background: 'rgba(245,158,11,0.05)', padding: 14, borderRadius: 8, border: '1px solid rgba(245,158,11,0.2)' }}>
-                <div style={{ fontSize: 11, fontWeight: 800, color: '#d97706', textTransform: 'uppercase', marginBottom: 6 }}>Detection Telemetry</div>
-                <div style={{ fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.5 }}>{selectedTechnique.detection}</div>
+              <div>
+                <div className="fs-label">Description</div>
+                <div className="fs-text">{selectedTechnique.description}</div>
               </div>
-              <div style={{ background: 'rgba(16,185,129,0.05)', padding: 14, borderRadius: 8, border: '1px solid rgba(16,185,129,0.2)' }}>
-                <div style={{ fontSize: 11, fontWeight: 800, color: '#059669', textTransform: 'uppercase', marginBottom: 6 }}>SOC Playbook Mitigation</div>
-                <div style={{ fontSize: 13, color: '#047857', fontWeight: 600, lineHeight: 1.5 }}>{selectedTechnique.mitigation}</div>
+              <div>
+                <div className="fs-label">Target asset type</div>
+                <div className="fs-text">{selectedTechnique.defaultHost}</div>
               </div>
             </div>
           </div>

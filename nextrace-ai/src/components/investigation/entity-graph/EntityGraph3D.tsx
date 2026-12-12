@@ -13,12 +13,12 @@ import {
   buildRenderSpec, clusterAnchors, clusterNodeId, createRenderCache, forceCluster, reconcile,
   type RenderLink, type RenderNode,
 } from './clusters.ts';
-import { applyNodeState, animateSelection, createNodeObject, nodeRadius, syncNode } from './geometry.ts';
+import { applyNodeState, animateNode, createNodeObject, nodeRadius, syncNode } from './geometry.ts';
 import {
   createDashedLink, endpointId, linkArrowLength, linkColor, linkParticleColor, linkParticleSpeed, linkParticleWidth, linkParticles, linkWidth,
   updateDashedLink,
 } from './edgeStyle.ts';
-import { CANVAS_BG, EDGE_COLOR, EDGE_LABEL, KIND_COLOR, KIND_LABEL, ROLE_COLOR, ROLE_LABEL, THREAT_COLOR, ZONE_COLOR } from './palette.ts';
+import { CANVAS_BG, EDGE_COLOR, EDGE_LABEL, KIND_COLOR, KIND_LABEL, ROLE_COLOR, ROLE_LABEL, THREAT_COLOR } from './palette.ts';
 import { fitInView, isAttackPath } from './overlayLayout.ts';
 import { LabelLayer, type LabelPassInput } from './labelPass.ts';
 import { PERF } from './perf.ts';
@@ -163,17 +163,24 @@ export default function EntityGraph3D({ nodes, edges, running, focusIp, onNodeSe
     }
   }, [rec, highlight, selectedId, bloomActive, attrTick]);
 
-  // Gentle spin on the selection ring, only while something is selected.
+  // Motion for the selection ring and the forecast-role emblems; runs only while either exists.
+  const animatedIds = useMemo(() => {
+    const ids = rec.nodes.filter(n => n.entity?.role).map(n => n.id);
+    if (selectedId && !ids.includes(selectedId)) ids.push(selectedId);
+    return ids.join('\n');
+  }, [rec, selectedId]);
   useEffect(() => {
-    if (!selectedId) return;
+    if (!animatedIds) return;
+    const ids = animatedIds.split('\n');
     let raf = 0;
     const loop = (t: number) => {
-      animateSelection(threeObjOf(cacheRef.current.nodes.get(selectedId)), t);
+      const q = fgRef.current?.camera()?.quaternion ?? null;
+      for (const id of ids) animateNode(threeObjOf(cacheRef.current.nodes.get(id)), t, q);
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [selectedId]);
+  }, [animatedIds]);
 
   // ── Link accessors (new identity → library re-applies styles, without reheating) ─────────
   // Width does not depend on the focus: a width change makes the library rebuild every link object.
@@ -581,27 +588,23 @@ export default function EntityGraph3D({ nodes, edges, running, focusIp, onNodeSe
       {/* Legend (opened from the toolbar; compact, closes on demand so it never hides the graph) */}
       {legendOpen && (
         <div data-graph-chrome role="dialog" aria-label="Graph legend" style={{ position: 'absolute', top: 44, right: 10, zIndex: 12, background: 'rgba(15,23,42,0.94)', border: '1px solid #1e293b', borderRadius: 8, padding: '8px 10px', color: '#cbd5e1', fontSize: 10, width: 236, display: 'grid', gap: 6 }}>
-          <LegendSection title="Forecast role">
-            {(['suspicious', 'victim', 'next'] as const).map(r => (
-              <LegendRow key={r} swatch={<span style={{ width: 10, height: 10, borderRadius: 99, border: `3px solid ${ROLE_COLOR[r]}`, background: `${ROLE_COLOR[r]}33` }} />} label={ROLE_LABEL[r]} />
-            ))}
+          <LegendSection title="Forecast path (only coloured traffic)">
+            <LegendRow swatch={<span style={{ color: ROLE_COLOR.suspicious, fontSize: 12, lineHeight: 1 }}>✸</span>} label={ROLE_LABEL.suspicious} hint="red device + spiked marker" />
+            <LegendRow swatch={<span style={{ color: ROLE_COLOR.victim, fontSize: 12, lineHeight: 1 }}>◎</span>} label={ROLE_LABEL.victim} hint="orange device + target" />
+            <LegendRow swatch={<span style={{ color: ROLE_COLOR.next, fontSize: 12, lineHeight: 1 }}>▼</span>} label={ROLE_LABEL.next} hint="yellow device + arrow" />
+            <LegendRow swatch={<span style={{ width: 16, height: 2, background: EDGE_COLOR.attack }} />} label="Attacker → victim" />
+            <LegendRow swatch={<span style={{ width: 16, height: 0, borderTop: `2px dashed ${EDGE_COLOR.predicted}` }} />} label="Victim → next (predicted)" />
+            <LegendRow swatch={<span style={{ width: 16, height: 1, background: EDGE_COLOR.observed }} />} label="Other observed traffic" />
           </LegendSection>
-          <LegendSection title="Host kind (shape)">
-            {([['workstation', 'box'], ['server', 'tall box'], ['infrastructure', 'disc'], ['external', 'icosahedron'], ['unknown', 'octahedron'], ['cluster', 'sphere']] as const).map(([k, shape]) => (
+          <LegendSection title="Device (symbol)">
+            {([['workstation', 'laptop'], ['server', 'rack'], ['infrastructure', 'disc + antennas'], ['external', 'globe'], ['unknown', 'sphere'], ['cluster', 'large sphere']] as const).map(([k, shape]) => (
               <LegendRow key={k} swatch={<span style={{ width: 9, height: 9, borderRadius: 2, background: KIND_COLOR[k] }} />} label={KIND_LABEL[k]} hint={shape} />
             ))}
-          </LegendSection>
-          <LegendSection title="Findings & traffic">
-            <LegendRow swatch={<span style={{ width: 9, height: 9, borderRadius: 99, border: `2px solid ${THREAT_COLOR.high}` }} />} label="High-risk host" />
-            <LegendRow swatch={<span style={{ width: 9, height: 9, borderRadius: 99, border: `2px solid ${THREAT_COLOR.suspicious}` }} />} label="Suspicious host" />
-            <LegendRow swatch={<span style={{ width: 16, height: 3, background: EDGE_COLOR.attack }} />} label="Attack path" />
-            <LegendRow swatch={<span style={{ width: 16, height: 3, background: EDGE_COLOR.suspicious }} />} label="Suspicious traffic" />
-            <LegendRow swatch={<span style={{ width: 16, height: 3, background: EDGE_COLOR.observed }} />} label={EDGE_LABEL.observed} />
-            <LegendRow swatch={<span style={{ width: 16, height: 0, borderTop: `3px dashed ${EDGE_COLOR.predicted}` }} />} label={EDGE_LABEL.predicted} />
+            <span style={{ color: '#64748b', lineHeight: 1.35 }}>Hover a host for its role, kind, findings and traffic.</span>
           </LegendSection>
           <LegendSection title="Logical groups">
             {(['internal', 'external', 'unknown'] as const).map(z => (
-              <LegendRow key={z} swatch={<span style={{ width: 10, height: 10, borderRadius: 99, border: `1px dashed ${ZONE_COLOR[z]}`, background: `${ZONE_COLOR[z]}22` }} />}
+              <LegendRow key={z} swatch={<span style={{ width: 10, height: 10, borderRadius: 99, border: '1px dashed #64748b' }} />}
                 label={z === 'internal' ? 'Internal /24 prefix' : z === 'external' ? 'External (internet)' : 'Unknown'} />
             ))}
             <span style={{ color: '#64748b', lineHeight: 1.35 }}>Grouped by address prefix — not verified subnets or physical topology.</span>

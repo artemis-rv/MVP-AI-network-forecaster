@@ -6,6 +6,7 @@ import { useAppStore } from '@/store/appStore';
 import { ShieldAlert, AlertCircle, AlertTriangle, List, Search as SearchIcon, RefreshCw } from 'lucide-react';
 import { AlertTable } from '@/components/alerts/AlertTable';
 import { AlertDetailsDrawer } from '@/components/alerts/AlertDetailsDrawer';
+import '@/components/alerts/alertsTriage.css';
 
 export function AlertsPage() {
   const {
@@ -21,7 +22,7 @@ export function AlertsPage() {
   useEffect(() => {
     fetchAlerts();
     fetchStats();
-    
+
     const statusParam = searchParams.get('filter');
     if (statusParam) {
       setFilter('status', statusParam.toUpperCase());
@@ -38,64 +39,74 @@ export function AlertsPage() {
   const activeFiltersCount = Object.values(filters).filter(v => v !== '').length;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20, flex: 1, minHeight: 0 }}>
+    <div className="alerts-triage at-page">
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', paddingBottom: 16, borderBottom: '1px solid var(--border-subtle)' }}>
+      <header className="at-header">
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
-            <h1 style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>Alerts</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <h1 className="at-title">Alerts</h1>
             {(!session || !session.running) && (
-              <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: 'var(--bg-workspace)', color: 'var(--text-muted)', border: '1px solid var(--border-default)' }}>
-                DEMO ALERT DATA
-              </span>
+              <span className="at-demo-pill">DEMO ALERT DATA</span>
             )}
           </div>
-          <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: 0 }}>
-            Security Alert Management & Triage Center
-          </p>
+          <p className="at-subtitle">Security Alert Management &amp; Triage Center</p>
         </div>
-        <div style={{ display: 'flex', gap: 10 }}>
         <button
-            onClick={async () => {
-              await Promise.all([fetchAlerts(), fetchStats()]);
-              addToast('Alert list refreshed', 'success');
-            }}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', background: 'var(--bg-card)', border: '1px solid var(--border-default)', borderRadius: 6, fontSize: 12, fontWeight: 600, color: 'var(--text-primary)', cursor: 'pointer' }}
-          >
-            <RefreshCw size={14} className={loading ? 'spin' : ''} style={{ animation: loading ? 'spin 1s linear infinite' : 'none' }} />
-            Refresh
-          </button>
-        </div>
-      </div>
+          type="button"
+          className="at-btn"
+          onClick={async () => {
+            await Promise.all([fetchAlerts(), fetchStats()]);
+            addToast('Alert list refreshed', 'success');
+          }}
+        >
+          <RefreshCw size={14} style={{ animation: loading ? 'spin 1s linear infinite' : 'none' }} />
+          Refresh
+        </button>
+      </header>
 
-      {/* KPI Cards */}
-      <div data-tour="alert-kpis" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16 }}>
-        <KpiCard title="Critical" count={stats?.critical || 0} icon={<AlertCircle size={18} />} color="var(--color-critical)" onClick={() => setFilter('severity', 'CRITICAL')} active={filters.severity === 'CRITICAL'} />
-        <KpiCard title="High" count={stats?.high || 0} icon={<AlertTriangle size={18} />} color="#f97316" onClick={() => setFilter('severity', 'HIGH')} active={filters.severity === 'HIGH'} />
-        <KpiCard title="Open" count={stats?.open || 0} icon={<ShieldAlert size={18} />} color="#d97706" onClick={() => setFilter('status', 'OPEN')} active={filters.status === 'OPEN'} />
-        <KpiCard title="Total Alerts" count={stats?.total || 0} icon={<List size={18} />} color="var(--primary)" onClick={resetFilters} active={activeFiltersCount === 0} />
+      {/* Summary cards — first visual priority; each one is a filter shortcut */}
+      <div data-tour="alert-kpis" className="at-kpis">
+        <KpiCard
+          title="Critical" tone="critical" count={stats?.critical || 0} icon={<AlertCircle size={16} />}
+          hint="Severity filter" alarm
+          onClick={() => setFilter('severity', 'CRITICAL')} active={filters.severity === 'CRITICAL'}
+        />
+        <KpiCard
+          title="High" tone="high" count={stats?.high || 0} icon={<AlertTriangle size={16} />}
+          hint="Severity filter"
+          onClick={() => setFilter('severity', 'HIGH')} active={filters.severity === 'HIGH'}
+        />
+        <KpiCard
+          title="Open" tone="open" count={stats?.open || 0} icon={<ShieldAlert size={16} />}
+          hint="Awaiting triage"
+          onClick={() => setFilter('status', 'OPEN')} active={filters.status === 'OPEN'}
+        />
+        <KpiCard
+          title="Total Alerts" tone="total" count={stats?.total || 0} icon={<List size={16} />}
+          hint="Clear all filters"
+          onClick={resetFilters} active={activeFiltersCount === 0}
+        />
       </div>
 
       {/* Filters & Table */}
-      <div data-tour="alert-table" style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-sm)', display: 'flex', flexDirection: 'column', flex: 1 }}>
-
-        {/* Filter Bar */}
-        <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 200, background: 'var(--bg-input)', padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border-default)' }}>
-            <SearchIcon size={16} color="var(--text-muted)" />
+      <section data-tour="alert-table" className="at-surface">
+        <div className="at-filters">
+          <label className="at-search">
+            <SearchIcon size={15} />
             <input
               type="text"
               placeholder="Search alerts..."
+              aria-label="Search alerts"
               value={filters.search}
               onChange={(e) => setFilter('search', e.target.value)}
-              style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: 13, width: '100%', color: 'var(--text-primary)' }}
             />
-          </div>
+          </label>
 
           <select
+            aria-label="Severity filter"
+            className={`at-select${filters.severity ? ' at-select--active' : ''}`}
             value={filters.severity}
             onChange={(e) => setFilter('severity', e.target.value)}
-            style={{ padding: '8px 12px', fontSize: 12, borderRadius: 8, border: '1px solid var(--border-default)', background: 'var(--bg-card)', outline: 'none', cursor: 'pointer' }}
           >
             <option value="">All Severities</option>
             <option value="CRITICAL">Critical</option>
@@ -105,9 +116,10 @@ export function AlertsPage() {
           </select>
 
           <select
+            aria-label="Status filter"
+            className={`at-select${filters.status ? ' at-select--active' : ''}`}
             value={filters.status}
             onChange={(e) => setFilter('status', e.target.value)}
-            style={{ padding: '8px 12px', fontSize: 12, borderRadius: 8, border: '1px solid var(--border-default)', background: 'var(--bg-card)', outline: 'none', cursor: 'pointer' }}
           >
             <option value="">All Statuses</option>
             <option value="OPEN">Open</option>
@@ -117,13 +129,16 @@ export function AlertsPage() {
           </select>
 
           <select
+            aria-label="Category filter"
+            className={`at-select${filters.category ? ' at-select--active' : ''}`}
             value={filters.category}
             onChange={(e) => setFilter('category', e.target.value)}
-            style={{ padding: '8px 12px', fontSize: 12, borderRadius: 8, border: '1px solid var(--border-default)', background: 'var(--bg-card)', outline: 'none', cursor: 'pointer' }}
           >
             <option value="">All Categories</option>
             <option value="RECONNAISSANCE">Reconnaissance</option>
             <option value="BRUTE_FORCE">Brute Force</option>
+            <option value="INITIAL_ACCESS">Initial Access</option>
+            <option value="MALWARE">Malware</option>
             <option value="LATERAL_MOVEMENT">Lateral Movement</option>
             <option value="EXFILTRATION">Exfiltration</option>
             <option value="ANOMALY">Anomaly</option>
@@ -132,51 +147,50 @@ export function AlertsPage() {
           </select>
 
           {activeFiltersCount > 0 && (
-            <button
-              onClick={resetFilters}
-              style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', background: 'none', border: 'none', cursor: 'pointer' }}
-            >
+            <button type="button" className="at-btn at-btn--ghost" onClick={resetFilters}>
               Clear Filters
             </button>
           )}
         </div>
 
-        {/* Table Area */}
         <div style={{ flex: 1, position: 'relative' }}>
           {error ? (
-            <div style={{ padding: 40, textAlign: 'center', color: 'var(--color-critical)' }}>{error}</div>
+            <div className="at-state at-state--error">{error}</div>
           ) : loading && alerts.length === 0 ? (
-            <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>Loading alerts...</div>
+            <div className="at-state">Loading alerts...</div>
           ) : (
             <AlertTable alerts={alerts} selectedId={selectedAlertId} onSelect={selectAlert} />
           )}
         </div>
-      </div>
+      </section>
 
       <AlertDetailsDrawer />
     </div>
   );
 }
 
-function KpiCard({ title, count, icon, color, onClick, active }: { title: string, count: number, icon: React.ReactNode, color: string, onClick: () => void, active: boolean }) {
+type KpiTone = 'critical' | 'high' | 'open' | 'total';
+
+function KpiCard({ title, tone, count, icon, hint, onClick, active, alarm = false }: {
+  title: string; tone: KpiTone; count: number; icon: React.ReactNode; hint: string;
+  onClick: () => void; active: boolean; alarm?: boolean;
+}) {
   return (
-    <div
+    <button
+      type="button"
       onClick={onClick}
-      style={{
-        background: 'var(--bg-card)', padding: '16px 20px', borderRadius: 'var(--radius-lg)',
-        border: `1px solid ${active ? color : 'var(--border-default)'}`,
-        boxShadow: active ? `0 0 0 1px ${color}, var(--shadow-sm)` : 'var(--shadow-sm)',
-        display: 'flex', flexDirection: 'column', gap: 8, cursor: 'pointer',
-        transition: 'all 0.2s'
-      }}
+      aria-pressed={active}
+      className={`at-kpi at-kpi--${tone}${active ? ' at-kpi--active' : ''}`}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>{title}</span>
-        <div style={{ color }}>{icon}</div>
+      <div className="at-kpi__head">
+        <span className="at-kpi__label">
+          {tone !== 'total' && <span className="at-kpi__dot" aria-hidden />}
+          {title}
+        </span>
+        <span className="at-kpi__icon" aria-hidden>{icon}</span>
       </div>
-      <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)' }}>
-        {count}
-      </div>
-    </div>
+      <div className={`at-kpi__value${alarm && count > 0 ? ' at-kpi__value--alarm' : ''}`}>{count}</div>
+      <div className="at-kpi__hint">{hint}</div>
+    </button>
   );
 }

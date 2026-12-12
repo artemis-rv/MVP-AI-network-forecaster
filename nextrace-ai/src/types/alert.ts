@@ -22,6 +22,8 @@ export interface Alert {
   tags: string[];
   evidence: string[];
   simulation?: boolean;
+  /** Idempotency key set by the live run that raised it: "<runId>|<activityId>|<shape>|<severity>". */
+  dedupe_key?: string;
   /** Grouped activity this alert aggregates (live / historical activity id). */
   activity_id?: string;
   /** Internal hosts impacted, e.g. "192.168.1.100 (Server) — Credential attack on login service". */

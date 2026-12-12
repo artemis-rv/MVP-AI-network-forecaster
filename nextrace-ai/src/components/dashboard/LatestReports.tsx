@@ -1,6 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, CheckCircle, FileText, AlertTriangle } from 'lucide-react';
+import { ChevronRight, ChevronDown } from 'lucide-react';
 import { useFindingsStore } from '@/store/findingsStore';
 import type { ReportListItem } from '@/types/report';
 
@@ -11,150 +11,80 @@ function tsShort(ts: number): string {
   });
 }
 
+/** Secondary information: collapsed until asked for. */
 export function LatestReports() {
   const navigate = useNavigate();
   const { reportList, fetchReportList } = useFindingsStore();
+  const [open, setOpen] = useState(false);
 
   // Load reports on mount — non-blocking, silently ignores errors
   useEffect(() => {
     fetchReportList();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const hasRealReports = reportList.length > 0;
+  const newest = [...reportList].sort((a, b) => b.generated_at - a.generated_at).slice(0, 10);
 
   return (
-    <div
-      style={{
-        background: 'var(--bg-card)',
-        borderRadius: 'var(--radius-lg)',
-        border: '1px solid var(--border-default)',
-        boxShadow: 'var(--shadow-sm)',
-        overflow: 'hidden',
-        height: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-      }}
-    >
-      {/* Header */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          padding: '14px 20px',
-          borderBottom: '1px solid var(--border-subtle)',
-          flexShrink: 0,
-        }}
-      >
-        <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>Latest Reports</h3>
-        <button
-          onClick={() => navigate('/reports')}
-          style={{
-            fontSize: 12,
-            color: 'var(--primary)',
-            background: 'none',
-            border: 'none',
-            cursor: 'pointer',
-            fontWeight: 600,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 3,
-          }}
-        >
-          View All <ChevronRight size={13} />
+    <section className="sd-card sd-column" aria-label="Latest reports">
+      <div className="sd-card-head">
+        <button type="button" className="sd-disclosure" aria-expanded={open} onClick={() => setOpen(v => !v)}>
+          {open ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
+          <span className="sd-section-title">Latest reports</span>
+          <span className="sd-meta sd-num">
+            {reportList.length === 0 ? 'None generated yet' : `${reportList.length} generated`}
+          </span>
+        </button>
+        <button type="button" className="sd-link" onClick={() => navigate('/reports')}>
+          View all <ChevronRight size={13} aria-hidden="true" />
         </button>
       </div>
 
-      {/* Only the rows scroll; header row stays pinned */}
-      <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
-            <tr style={{ background: 'var(--bg-workspace)' }}>
-              {['Report Name', 'Type', 'Generated At', 'Status'].map((col) => (
-                <th
-                  key={col}
-                  style={{
-                    padding: '10px 16px',
-                    textAlign: 'left',
-                    fontSize: 11,
-                    fontWeight: 600,
-                    color: 'var(--text-muted)',
-                    letterSpacing: '0.4px',
-                    textTransform: 'uppercase',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {col}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {hasRealReports ? (
-              reportList.slice(0, 10).map((r) => (
-                <RealReportRow key={r.report_id} report={r} onClick={() => navigate(`/reports/${r.report_id}`)} />
-              ))
-            ) : (
+      {open && (
+        <div className="sd-table-wrap">
+          <table className="sd-table">
+            <thead>
               <tr>
-                <td colSpan={4} style={{ padding: '24px 16px', textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
-                  No reports generated yet.
-                </td>
+                {['Report name', 'Type', 'Generated at', 'Status'].map(col => <th key={col}>{col}</th>)}
               </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {hasRealReports && (
-        <div style={{ padding: '8px 16px 10px', fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5, borderTop: '1px solid var(--border-subtle)', flexShrink: 0 }}>
-          <FileText size={11} />
-          {reportList.length} generated report{reportList.length !== 1 ? 's' : ''}
+            </thead>
+            <tbody>
+              {newest.length > 0 ? (
+                newest.map(r => <ReportRow key={r.report_id} report={r} onClick={() => navigate(`/reports/${r.report_id}`)} />)
+              ) : (
+                <tr>
+                  <td colSpan={4} className="sd-meta" style={{ textAlign: 'center', padding: '20px 10px' }}>No reports generated yet.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
-function RealReportRow({ report, onClick }: { report: ReportListItem; onClick: () => void }) {
-  const isSim = report.report_type === 'simulation';
+function ReportRow({ report, onClick }: { report: ReportListItem; onClick: () => void }) {
   return (
     <tr
+      tabIndex={0}
       onClick={onClick}
-      style={{ borderTop: '1px solid var(--border-subtle)', transition: 'background var(--transition-fast)', cursor: 'pointer' }}
-      onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-workspace)')}
-      onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } }}
     >
-      <td style={{ padding: '13px 16px' }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
-          {report.title.slice(0, 44)}{report.title.length > 44 ? '…' : ''}
+      <td className="sd-strong" title={report.title}>
+        {report.title.slice(0, 44)}{report.title.length > 44 ? '…' : ''}
+      </td>
+      <td>
+        <span className="sd-badge">
+          {report.report_type === 'live' ? 'Live session' : report.report_type === 'simulation' ? 'Simulation' : 'Historical'}
         </span>
       </td>
-      <td style={{ padding: '13px 16px' }}>
-        <span
-          style={{
-            fontSize: 11, fontWeight: 600, padding: '3px 10px', borderRadius: 999,
-            background: isSim ? 'rgba(239,68,68,0.1)' : 'var(--primary-light)',
-            color: isSim ? '#dc2626' : 'var(--primary)',
-          }}
-        >
-          {report.report_type === 'live' ? 'LIVE SESSION' : isSim ? 'SIMULATION' : 'HISTORICAL'}
+      <td className="sd-meta sd-num sd-nowrap">{tsShort(report.generated_at)}</td>
+      <td>
+        <span className="sd-cell-inline">
+          <span className="sd-dot" style={{ '--dot': report.status === 'GENERATED' ? 'var(--sd-low)' : 'var(--sd-medium)' } as React.CSSProperties} />
+          {report.status === 'GENERATED' ? 'Generated' : 'Failed'}
         </span>
-      </td>
-      <td style={{ padding: '13px 16px', fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-        {tsShort(report.generated_at)}
-      </td>
-      <td style={{ padding: '13px 16px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-          {report.status === 'GENERATED'
-            ? <CheckCircle size={13} color="var(--color-live)" />
-            : <AlertTriangle size={13} color="#d97706" />
-          }
-          <span style={{ fontSize: 12, fontWeight: 600, color: report.status === 'GENERATED' ? 'var(--color-live)' : '#d97706' }}>
-            {report.status}
-          </span>
-        </div>
       </td>
     </tr>
   );
 }
-

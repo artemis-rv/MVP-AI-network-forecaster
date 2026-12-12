@@ -1,148 +1,190 @@
 import { useNavigate } from 'react-router-dom';
 import { useForecastStore } from '@/store/forecastStore';
 import { useLiveStore } from '@/store/liveStore';
-import { Target, Clock, BarChart2, AlertTriangle, ArrowRight } from 'lucide-react';
-import type { ForecastResult } from '@/types/forecast';
-import { STAGE_COLORS } from '@/types/forecast';
+import { ArrowRight } from 'lucide-react';
+import type { Alert, AlertSeverity } from '@/types/alert';
+import { ATTACK_STAGES, type ForecastResult } from '@/types/forecast';
+import { ForecastGauge } from './ForecastGauge';
+
+// Stage order including command-and-control, used when a forecast refers to that stage.
+const CHAIN_WITH_C2 = ['Reconnaissance', 'Initial Access', 'Command & Control', 'Lateral Movement', 'Data Exfiltration'];
+
+/** The most urgent unresolved alerts of this run: critical ones, else high ones. */
+function urgentAlerts(alerts: Alert[]): { severity: AlertSeverity; count: number } | null {
+  for (const severity of ['CRITICAL', 'HIGH'] as const) {
+    const count = alerts.filter(a => a.severity === severity && a.status !== 'RESOLVED').length;
+    if (count) return { severity, count };
+  }
+  return null;
+}
+
+// The Alerts page is not limited to this run or to unresolved alerts, so the button names only the
+// severity and the run's unresolved count sits beside it.
+const reviewLabel = (severity: AlertSeverity) => `Review ${severity.toLowerCase()} alerts`;
+const unresolvedNote = (count: number) => `${count} unresolved in this run`;
+
+interface CardProps {
+  alerts: Alert[];
+  onReviewAlerts: (severity: AlertSeverity) => void;
+}
 
 // Dashboard summary of the single forecasting implementation (backend engine → forecastStore).
 // The full view is the Attack Prediction page; this card links there with the session context.
-export function AttackForecast() {
+export function AttackForecast({ alerts, onReviewAlerts }: CardProps) {
   const { currentForecast } = useForecastStore();
   const { session, runId } = useLiveStore();
   const hasForecast = !!currentForecast && currentForecast.current_stage !== 'No Active Session';
+  const running = session?.running ?? false;
 
   if (runId && hasForecast) {
-    return <LiveAttackForecast forecast={currentForecast} runId={runId} running={session?.running ?? false} />;
+    return <LiveAttackForecast forecast={currentForecast} runId={runId} running={running} alerts={alerts} onReviewAlerts={onReviewAlerts} />;
   }
-  return <NoForecast />;
+  return <NoForecast hasRun={!!runId} running={running} alerts={alerts} onReviewAlerts={onReviewAlerts} />;
 }
 
 // ─── Live forecast (from backend engine) ──────────────────────────────────────
-function LiveAttackForecast({ forecast, runId, running }: { forecast: ForecastResult; runId: string; running: boolean }) {
+function LiveAttackForecast({ forecast, runId, running, alerts, onReviewAlerts }: CardProps & { forecast: ForecastResult; runId: string; running: boolean }) {
   const navigate = useNavigate();
-  const { current_stage, predicted_next_stage, confidence, target, time_window, is_benign } = forecast;
-  const currentColors = STAGE_COLORS[current_stage] ?? STAGE_COLORS['No Active Session'];
-  const nextColors    = STAGE_COLORS[predicted_next_stage] ?? STAGE_COLORS['No Active Session'];
+  const { current_stage, predicted_next_stage, confidence, target, time_window, is_benign, provisional, replay } = forecast;
+  const urgent = urgentAlerts(alerts);
+  const openPrediction = () => navigate(`/attack-prediction?session=${encodeURIComponent(runId)}`);
+  // The engine caps the next stage at the current one, so equal stages mean the attack is already at
+  // the last stage: it has been observed, not predicted.
+  const atFinalStage = !is_benign && predicted_next_stage === current_stage;
+
+  const chain: readonly string[] = replay || [current_stage, predicted_next_stage].includes('Command & Control') ? CHAIN_WITH_C2 : ATTACK_STAGES;
 
   return (
-    <div style={containerStyle}>
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
-          Attack Forecast (Next Steps)
-        </h3>
-        {running ? <LiveBadge /> : <StoppedBadge />}
+    <section className="sd-card sd-column sd-forecast" aria-label="Attack forecast">
+      <div className="sd-card-head">
+        <h2 className="sd-section-title">Attack forecast</h2>
+        <div style={{ display: 'flex', gap: 6 }}>
+          {provisional && <span className="sd-badge" title="Based on the first temporal window, which is still filling">Early estimate</span>}
+          <RunBadge running={running} />
+        </div>
       </div>
 
-      {/* Forecast is based on the latest observed network state of the session (window ending …) · rule-based */}
-      {/* Current + Next */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-        <StageChip label="Current Stage" stage={current_stage} colors={currentColors} />
-        <StageChip label="Predicted Next" stage={predicted_next_stage} colors={nextColors} isPredicted={!is_benign} />
-      </div>
+      {is_benign ? (
+        // Benign traffic: there is no attack to be confident about, so no score is shown.
+        // A capture replay already names a next stage before its first finding, so "no predicted next
+        // step" is said only when the forecast has none.
+        <div>
+          <div className="sd-headline">{predicted_next_stage === current_stage ? 'No attack predicted' : 'No attack detected'}</div>
+          <p className="sd-explain">
+            Current stage: {current_stage}. {predicted_next_stage === current_stage ? 'There is no predicted next step.' : 'No attack activity detected yet.'}
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="sd-forecast-body">
+            <div>
+              <div className="sd-eyebrow">{atFinalStage ? 'Current stage (final in the kill chain)' : 'Predicted next stage'}</div>
+              <div className="sd-headline">{predicted_next_stage}</div>
+              <dl className="sd-facts">
+                {!chain.includes(current_stage) && <Fact label="Current stage" value={current_stage} />}
+                <Fact label="Likely target" value={target} />
+                {!atFinalStage && <Fact label="Time window" value={time_window} />}
+              </dl>
+            </div>
+            <ForecastGauge value={confidence * 100} label="Forecast confidence" />
+          </div>
 
-      {/* Predicted next stage is already in the chip above, so only target / window / confidence here */}
-      <div style={{ background: is_benign ? 'rgba(16,185,129,0.04)' : 'rgba(239,68,68,0.04)', border: `1px solid ${is_benign ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)'}`, borderRadius: 12, padding: '10px 12px', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10, flexShrink: 0 }}>
-        <SumCard icon={<Target size={13} />} label="Likely Target" value={target} critical={!is_benign} />
-        <SumCard icon={<Clock size={13} />} label="Time Window" value={time_window} />
-        <SumCard icon={<BarChart2 size={13} />} label="Confidence" value={`${Math.round(confidence * 100)}%`} />
-      </div>
+          <ol className="sd-chain" aria-label="Kill-chain position">
+            {chain.map(stage => {
+              const isCurrent = stage === current_stage;
+              const isNext = stage === predicted_next_stage;
+              return (
+                <li key={stage} data-mark={isCurrent ? 'current' : isNext ? 'next' : undefined}>
+                  <span>{stage}</span>
+                  {(isCurrent || isNext) && (
+                    <span className="sd-chain-tag">{isCurrent ? 'Current' : 'Predicted'}</span>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </>
+      )}
 
-      <button onClick={() => navigate(`/attack-prediction?session=${encodeURIComponent(runId)}`)} style={{ ...ctaStyle, flexShrink: 0 }}>
-        View Attack Prediction <ArrowRight size={14} />
-      </button>
-    </div>
+      <div className="sd-actions">
+        <button type="button" className={is_benign ? 'sd-btn' : 'sd-btn sd-btn-primary'} onClick={openPrediction}>
+          {is_benign ? 'View attack prediction' : atFinalStage ? `Review ${current_stage} activity` : `Review predicted ${predicted_next_stage}`}
+          <ArrowRight size={15} aria-hidden="true" />
+        </button>
+        {urgent && (
+          <span className="sd-action-group">
+            <button type="button" className="sd-link sd-link-urgent" onClick={() => onReviewAlerts(urgent.severity)}>
+              <span className="sd-dot" style={{ '--dot': `var(--sd-${urgent.severity.toLowerCase()})` } as React.CSSProperties} />
+              {reviewLabel(urgent.severity)}
+            </button>
+            <span className="sd-meta sd-num">{unresolvedNote(urgent.count)}</span>
+          </span>
+        )}
+      </div>
+    </section>
   );
 }
 
-// ─── No live session yet — never show a fabricated forecast ──────────────────
-function NoForecast() {
+// ─── No forecast (no run, forecast pending, or run ended) ─────────────────
+function NoForecast({ hasRun, running, alerts, onReviewAlerts }: CardProps & { hasRun: boolean; running: boolean }) {
   const navigate = useNavigate();
+  const urgent = hasRun ? urgentAlerts(alerts) : null;
+  const monitoringLabel = running ? 'Open live monitoring' : 'Start live monitoring';
+
+  const headline = !hasRun ? 'No forecast yet' : running ? 'Waiting for the forecast' : 'No live forecast';
+  const explain = !hasRun
+    ? 'Forecasts come from live traffic. Start Live Monitoring and wait for the first temporal window.'
+    : running
+      ? 'No forecast has arrived yet. It appears after the next temporal window.'
+      : `The run has stopped.${urgent ? ' Its alerts still need review.' : ' Start a new run to forecast again.'}`;
+
   return (
-    <div style={containerStyle}>
-      <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
-        Attack Forecast (Next Steps)
-      </h3>
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, textAlign: 'center', color: 'var(--text-muted)', padding: '24px 0' }}>
-        <AlertTriangle size={26} color="var(--color-warning)" />
-        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-secondary)' }}>No forecast yet</div>
-        <div style={{ fontSize: 12, maxWidth: 320, lineHeight: 1.5 }}>
-          Predictions are computed from the latest observed network state. Start Live Monitoring and wait for the first temporal window.
-        </div>
+    <section className="sd-card sd-column sd-forecast" aria-label="Attack forecast">
+      <div className="sd-card-head">
+        <h2 className="sd-section-title">Attack forecast</h2>
+        {hasRun && <RunBadge running={running} />}
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-        <button onClick={() => navigate('/live-monitoring')} style={{ ...ctaStyle, background: 'var(--bg-workspace)', color: 'var(--text-primary)', border: '1px solid var(--border-default)', boxShadow: 'none' }}>
-          Go to Live Monitoring
+
+      <div>
+        <div className="sd-headline">{headline}</div>
+        <p className="sd-explain">{explain}</p>
+      </div>
+
+      <div className="sd-actions">
+        {urgent && (
+          <span className="sd-action-group">
+            <button type="button" className="sd-btn sd-btn-primary" onClick={() => onReviewAlerts(urgent.severity)}>
+              {reviewLabel(urgent.severity)} <ArrowRight size={15} aria-hidden="true" />
+            </button>
+            <span className="sd-meta sd-num">{unresolvedNote(urgent.count)}</span>
+          </span>
+        )}
+        <button type="button" className={urgent || running ? 'sd-btn' : 'sd-btn sd-btn-primary'} onClick={() => navigate('/live-monitoring')}>
+          {monitoringLabel}
         </button>
-        <button onClick={() => navigate('/attack-prediction')} style={ctaStyle}>
-          View Attack Prediction <ArrowRight size={14} />
+        <button type="button" className="sd-link" onClick={() => navigate('/attack-prediction')}>
+          View attack prediction
         </button>
       </div>
-    </div>
+    </section>
   );
 }
 
 // ─── Sub-components ────────────────────────────────────────────────────────────
-function StageChip({ label, stage, colors, isPredicted }: { label: string; stage: string; colors: typeof STAGE_COLORS[string]; isPredicted?: boolean }) {
-  return (
-    <div style={{ background: colors.bg + '60', border: `1px solid ${colors.border}40`, borderRadius: 10, padding: '8px 10px' }}>
-      <div style={{ fontSize: 9, color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', marginBottom: 4 }}>{label}</div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        {isPredicted && <span style={{ fontSize: 10 }}>→</span>}
-        <span style={{ fontSize: 12, fontWeight: 800, color: colors.text, lineHeight: 1.2 }}>{stage}</span>
-      </div>
-    </div>
-  );
-}
-
-function SumCard({ icon, label, value, critical }: { icon: React.ReactNode; label: string; value: string; critical?: boolean }) {
+function Fact({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 3 }}>
-        <span style={{ color: 'var(--text-muted)' }}>{icon}</span>
-        <span style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 500 }}>{label}</span>
-      </div>
-      <span style={{ fontSize: 12, fontWeight: 700, color: critical ? 'var(--color-critical)' : 'var(--text-primary)' }}>
-        {value}
-      </span>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
     </div>
   );
 }
 
-function LiveBadge() {
+function RunBadge({ running }: { running: boolean }) {
   return (
-    <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: 'rgba(16,185,129,0.1)', color: 'var(--color-live)', border: '1px solid rgba(16,185,129,0.3)' }}>
-      ● LIVE
+    <span className="sd-badge">
+      <span className="sd-dot" style={{ '--dot': running ? 'var(--sd-low)' : 'var(--sd-text-secondary)' } as React.CSSProperties} />
+      {running ? 'Monitoring' : 'Run stopped'}
     </span>
   );
 }
-
-function StoppedBadge() {
-  return (
-    <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: 'var(--bg-input)', color: 'var(--text-muted)', border: '1px solid var(--border-default)' }}>
-      SESSION STOPPED
-    </span>
-  );
-}
-
-const ctaStyle: React.CSSProperties = {
-  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-  padding: '9px 14px', borderRadius: 10, border: 'none', cursor: 'pointer',
-  background: 'linear-gradient(135deg, var(--primary), var(--secondary))', color: 'white',
-  fontSize: 12, fontWeight: 700, boxShadow: '0 2px 10px rgba(99,102,241,0.3)',
-};
-
-const containerStyle: React.CSSProperties = {
-  background: 'var(--bg-card)',
-  borderRadius: 'var(--radius-lg)',
-  padding: '16px 18px',
-  border: '1px solid var(--border-default)',
-  boxShadow: 'var(--shadow-sm)',
-  height: '100%',
-  minHeight: 0,
-  overflowY: 'auto',
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 12,
-};
