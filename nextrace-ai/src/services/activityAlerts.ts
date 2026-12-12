@@ -18,6 +18,8 @@ const ALERT_CATEGORY: Record<ActivityCategory, string> = {
   icmp_recon: 'RECONNAISSANCE',
   port_scan: 'RECONNAISSANCE',
   auth_probe: 'BRUTE_FORCE',
+  auth_success: 'INITIAL_ACCESS',
+  tool_download: 'MALWARE',
   lateral_movement: 'LATERAL_MOVEMENT',
   suspicious_dns: 'C2',
   data_transfer: 'EXFILTRATION',

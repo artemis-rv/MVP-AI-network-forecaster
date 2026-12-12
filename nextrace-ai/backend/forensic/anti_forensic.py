@@ -147,24 +147,34 @@ def detect_anti_forensic_indicators(
     # Flows where last_seen is very close to the capture end — session may not
     # have concluded within the capture window.
     if t_end is not None:
+        seen_session_pairs = set()
         for rel in entities:
             ls = rel.get("last_seen")
             if ls is not None and (t_end - ls) < 3.0 and rel.get("is_suspicious"):
+                src = rel.get("src_ip", "—")
+                dst = rel.get("dst_ip", "—")
+                pair_key = tuple(sorted([src, dst]))
+                if pair_key in seen_session_pairs:
+                    continue
+                seen_session_pairs.add(pair_key)
+                has_reverse = any(
+                    other.get("src_ip") == dst and other.get("dst_ip") == src and other.get("is_suspicious")
+                    for other in entities
+                )
+                arrow = "⇄" if has_reverse else "→"
                 indicators.append(_make_indicator(
                     itype="Potential Incomplete Session",
                     severity="LOW",
                     confidence=45,
                     timestamp=ls,
-                    source=rel.get("src_ip", "—"),
-                    destination=rel.get("dst_ip", "—"),
+                    source=src,
+                    destination=dst,
                     description=(
-                        f"Flow between {rel.get('src_ip')} → {rel.get('dst_ip')} "
-                        f"terminates at or near the capture boundary. "
+                        f"Session between {src} {arrow} {dst} terminates at or near the capture boundary. "
                         f"TCP session closure may not be captured."
                     ),
                     evidence_basis=(
-                        f"Flow last_seen={ls:.1f}, capture end={t_end:.1f}; "
-                        f"delta={t_end - ls:.2f}s."
+                        f"Active at boundary: last_seen={ls:.1f}, capture end={t_end:.1f}; delta={t_end - ls:.2f}s."
                     ),
                 ))
 

@@ -34,6 +34,8 @@ export type ActivityCategory =
   | 'icmp_recon'
   | 'port_scan'
   | 'auth_probe'
+  | 'auth_success'
+  | 'tool_download'
   | 'lateral_movement'
   | 'suspicious_dns'
   | 'data_transfer'
@@ -101,6 +103,7 @@ export interface GroupedActivity {
   detectorReasons: string[];
   detectorConfirmed: boolean;
   hintSeverityMax?: AlertSeverity;  // highest severity reported by a historical detector
+  hintTypes?: string[];             // detector types seen in this group (historical findings, replay hints)
   samples: ActivitySample[];
   milestones: ActivityMilestone[];
   /** True once the group passed its minimum-evidence threshold (eligible for alerts / risk). */
@@ -134,6 +137,8 @@ const CATEGORY_STAGE: Record<ActivityCategory, string> = {
   icmp_recon:       'Reconnaissance',
   port_scan:        'Reconnaissance',
   auth_probe:       'Initial Access',
+  auth_success:     'Initial Access',
+  tool_download:    'Command & Control',
   lateral_movement: 'Lateral Movement',
   suspicious_dns:   'Command & Control',
   data_transfer:    'Data Exfiltration',
@@ -144,12 +149,12 @@ const CATEGORY_STAGE: Record<ActivityCategory, string> = {
 
 /** Minimum evidence before a group is significant (alert-eligible). Detector-confirmed inputs are always significant. */
 const MIN_EVENTS: Record<ActivityCategory, number> = {
-  icmp_recon: 5, port_scan: 15, auth_probe: 8, lateral_movement: 5, suspicious_dns: 5,
+  icmp_recon: 5, port_scan: 15, auth_probe: 8, auth_success: 1, tool_download: 1, lateral_movement: 5, suspicious_dns: 5,
   data_transfer: 8, c2_channel: 3, traffic_flood: 10, anomalous_flow: 10,
 };
 
 const BASE_CONFIDENCE: Record<ActivityCategory, number> = {
-  icmp_recon: 60, port_scan: 70, auth_probe: 72, lateral_movement: 70, suspicious_dns: 62,
+  icmp_recon: 60, port_scan: 70, auth_probe: 72, auth_success: 85, tool_download: 85, lateral_movement: 70, suspicious_dns: 62,
   data_transfer: 65, c2_channel: 60, traffic_flood: 55, anomalous_flow: 45,
 };
 
@@ -165,6 +170,8 @@ export function fromPacket(e: PacketEvent): ActivityInput {
     protocol: e.protocol,
     bytes: e.packet_size,
     info: e.payload_info || undefined,
+    // Recorded-incident replay packets carry the detector finding they belong to.
+    hintType: e.hint || undefined,
   };
 }
 
@@ -197,6 +204,9 @@ function isPrivateIp(ip: string): boolean {
 export function classify(x: ActivityInput): ActivityCategory {
   if (x.hintType) {
     const t = x.hintType.toLowerCase();
+    if (t.includes('auth_success')) return 'auth_success';
+    if (t.includes('tool_download')) return 'tool_download';
+    if (t.includes('host_discovery')) return 'icmp_recon';
     if (t.includes('scan') || t.includes('stealth')) return 'port_scan';
     if (t.includes('brute') || t.includes('auth')) return 'auth_probe';
     if (t.includes('icmp')) return 'icmp_recon';
@@ -308,7 +318,7 @@ function derive(g: GroupedActivity): void {
       break;
     }
     case 'auth_probe': {
-      const svc = servicesOf(g, AUTH_PORTS).join('/') || 'authentication service';
+      const svc = servicesOf(g, { ...AUTH_PORTS, ...REMOTE_SVC_PORTS }).join('/') || 'authentication service';
       label = g.sources.length > 1 ? `Distributed ${svc} Brute-Force` : `${svc} Brute-Force Attempts`;
       shape = g.sources.length > 1 ? 'distributed' : 'single-source';
       severity = n >= 250 ? 'CRITICAL' : 'HIGH';
@@ -349,12 +359,37 @@ function derive(g: GroupedActivity): void {
       reason = `${n} transfer packets from ${src} to ${dst}${g.bytes !== null ? ` totalling ${fmtBytes(g.bytes)}` : ''} within ${dur}.`;
       break;
     }
-    case 'c2_channel':
-      label = 'Possible C2 / Backdoor Channel';
-      severity = 'HIGH';
-      mitre = { id: 'T1571', name: 'Non-Standard Port', tactic: 'Command and Control' };
-      reason = `${src} communicated with ${dst} on port(s) ${g.ports.slice(0, 5).join(', ')}.`;
+    case 'c2_channel': {
+      const web = g.ports.length > 0 && g.ports.every(p => WEB_PORTS.has(p));
+      const beacon = g.detectorReasons.some(r => /beacon/i.test(r)) || g.hintTypes?.some(t => t.includes('beacon'));
+      label = beacon ? 'C2 Beaconing' : 'Possible C2 / Backdoor Channel';
+      severity = beacon ? 'CRITICAL' : 'HIGH';
+      mitre = web
+        ? { id: 'T1071.001', name: 'Application Layer Protocol: Web Protocols', tactic: 'Command and Control' }
+        : { id: 'T1571', name: 'Non-Standard Port', tactic: 'Command and Control' };
+      reason = beacon
+        ? `${src} keeps checking in with external ${dst} on port(s) ${g.ports.slice(0, 5).join(', ')} at a regular interval (${n} packets within ${dur}).`
+        : `${src} communicated with ${dst} on port(s) ${g.ports.slice(0, 5).join(', ')}.`;
       break;
+    }
+    case 'auth_success': {
+      const svc = servicesOf(g, REMOTE_SVC_PORTS)[0] ?? (g.ports[0] ? `port ${g.ports[0]}` : 'remote access');
+      label = `Brute Force Succeeded (${svc} session)`;
+      shape = 'external';
+      severity = 'CRITICAL';
+      mitre = { id: 'T1078', name: 'Valid Accounts', tactic: 'Initial Access' };
+      reason = `${src} holds an interactive ${svc} session on ${dst} after the brute force (${n} packets within ${dur}).`;
+      break;
+    }
+    case 'tool_download': {
+      const reqs = Object.keys(g.payloadPatterns).filter(k => /^(GET|POST) /.test(k)).map(k => k.split(' ')[1]);
+      label = 'Malicious Tool Download';
+      shape = 'external';
+      severity = 'CRITICAL';
+      mitre = { id: 'T1105', name: 'Ingress Tool Transfer', tactic: 'Command and Control' };
+      reason = `${src} downloaded ${reqs[0] ? reqs[0] : 'an executable'} over HTTP from external ${dst}.`;
+      break;
+    }
     case 'traffic_flood':
       label = 'High-Rate Traffic Burst';
       severity = 'MEDIUM';
@@ -398,6 +433,7 @@ function cloneActivity(g: GroupedActivity): GroupedActivity {
     sources: [...g.sources], targets: [...g.targets], protocols: [...g.protocols], ports: [...g.ports],
     tcpFlags: { ...g.tcpFlags }, payloadPatterns: { ...g.payloadPatterns },
     detectorReasons: [...g.detectorReasons], samples: [...g.samples],
+    hintTypes: g.hintTypes ? [...g.hintTypes] : undefined,
     milestones: [...g.milestones], alertIds: [...g.alertIds],
   };
 }
@@ -435,6 +471,8 @@ function absorb(g: GroupedActivity, x: ActivityInput): void {
   }
   if (x.hintType) {
     g.detectorConfirmed = true;
+    if (!g.hintTypes) g.hintTypes = [];
+    if (!g.hintTypes.includes(x.hintType)) g.hintTypes.push(x.hintType);
     g.hintSeverityMax = maxSeverity(g.hintSeverityMax ?? 'LOW', x.hintSeverity);
     if (x.hintReason && !g.detectorReasons.includes(x.hintReason) && g.detectorReasons.length < 5) {
       g.detectorReasons.push(x.hintReason);

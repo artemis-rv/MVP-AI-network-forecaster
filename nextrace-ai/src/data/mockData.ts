@@ -20,11 +20,8 @@ export const kpiData = [
     id: 'alerts',
     label: 'Total Alerts',
     value: 7,
-    change: '+2',
-    changeType: 'up' as const,
     comparison: 'unresolved threats',
     color: 'critical',
-    sparkline: [3, 4, 3, 5, 4, 6, 7],
     hoverDetails: {
       title: 'Total Alerts',
       items: [
@@ -40,11 +37,8 @@ export const kpiData = [
     id: 'entities',
     label: 'High-Risk Entities',
     value: 1,
-    change: '+1',
-    changeType: 'up' as const,
     comparison: 'requiring attention',
     color: 'warning',
-    sparkline: [0, 0, 1, 1, 1, 1, 1],
     hoverDetails: {
       title: 'High-Risk Entities',
       items: [
@@ -57,34 +51,22 @@ export const kpiData = [
     },
   },
   {
-    id: 'predictions',
-    label: 'Active Attack Paths',
-    value: 3,
-    change: 'Active',
-    changeType: 'neutral' as const,
-    comparison: 'predicted progressions',
+    id: 'tactic',
+    label: 'Top Attack Tactic',
+    value: '—',
+    comparison: 'most-seen tactic in this session',
     color: 'primary',
-    sparkline: [1, 2, 1, 3, 2, 3, 3],
     hoverDetails: {
-      title: 'Active Attack Paths',
-      items: [
-        { label: 'Active Paths', value: 3 },
-        { label: 'Current', value: 'Lateral Movement', highlight: 'warning' as const },
-        { label: 'Next', value: 'Data Exfiltration', highlight: 'critical' as const },
-        { label: 'Confidence', value: '68%', highlight: 'live' as const },
-        { label: 'Target', value: '192.168.1.25' },
-      ],
+      title: 'Events by tactic',
+      items: [] as { label: string; value: string | number; highlight?: 'critical' | 'warning' | 'primary' | 'live' }[],
     },
   },
   {
     id: 'resolutions',
     label: 'Recent Resolutions',
     value: 45,
-    change: '+12%',
-    changeType: 'up' as const,
-    comparison: 'alerts mitigated',
+    comparison: 'resolved alerts',
     color: 'secondary',
-    sparkline: [30, 32, 35, 40, 38, 42, 45],
     hoverDetails: {
       title: 'Recent Resolutions',
       items: [
@@ -148,50 +130,6 @@ export const networkEdges = [
   { from: 'n2', to: 'n4', label: 'Lateral' },
   { from: 'n1', to: 'n5', label: 'DNS' },
   { from: 'n3', to: 'n4', label: 'Query' },
-];
-
-// ─── Recent Alerts ────────────────────────────────────────────
-export const recentAlerts = [
-  {
-    id: 'a1',
-    time: '10:44:12',
-    severity: 'Critical' as const,
-    event: 'Multiple failed logins',
-    source: '10.0.0.5',
-    destination: '192.168.1.25',
-  },
-  {
-    id: 'a2',
-    time: '10:42:55',
-    severity: 'High' as const,
-    event: 'Port scan detected',
-    source: '203.0.113.10',
-    destination: '10.0.0.12',
-  },
-  {
-    id: 'a3',
-    time: '10:41:20',
-    severity: 'High' as const,
-    event: 'Suspicious internal connection',
-    source: '10.0.0.5',
-    destination: '192.168.1.50',
-  },
-  {
-    id: 'a4',
-    time: '10:38:17',
-    severity: 'Medium' as const,
-    event: 'Unusual DNS query pattern',
-    source: '10.0.0.8',
-    destination: '8.8.8.8',
-  },
-  {
-    id: 'a5',
-    time: '10:36:03',
-    severity: 'Low' as const,
-    event: 'New device detected',
-    source: '192.168.1.20',
-    destination: '—',
-  },
 ];
 
 // ─── Demo AI Chat ─────────────────────────────────────────────

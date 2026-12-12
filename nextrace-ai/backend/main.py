@@ -28,6 +28,7 @@ from backend.api.reports import router as reports_router
 from backend.api.admin import router as admin_router
 from backend.api.alerts import router as alerts_router
 from backend.api.explain import router as explain_router
+from backend.api.assistant import router as assistant_router
 from backend.services.session_manager import session_manager
 
 app = FastAPI(
@@ -41,6 +42,8 @@ app = FastAPI(
 
 @app.on_event("startup")
 async def _startup() -> None:
+    from backend.replay.incident import warm_up
+    warm_up()   # prepare the recorded-incident replay plan in the background, if its capture is installed
     session_manager.start()
 
 
@@ -81,6 +84,7 @@ app.include_router(reports_router,    prefix="/api")
 app.include_router(admin_router,      prefix="/api")
 app.include_router(alerts_router,     prefix="/api")
 app.include_router(explain_router,    prefix="/api")
+app.include_router(assistant_router,  prefix="/api")
 
 
 # ── Baseline security headers on every API response ───────────

@@ -3,12 +3,12 @@
 // No imports from liveStore, forecastStore, or investigationStore. Detector indicators are grouped with
 // the same activity engine used for live traffic, so both views and their reports share one vocabulary.
 
-import { useState, useRef, useMemo } from 'react';
+import { useState, useRef, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ReactFlowProvider } from '@xyflow/react';
 import {
   Upload, Play, RefreshCw, AlertTriangle, Info, Search, FileText, Users,
-  CheckCircle2, UploadCloud, AlertCircle, Layers, Clock, ShieldAlert,
+  CheckCircle2, UploadCloud, AlertCircle, Clock, ShieldAlert, ShieldCheck, Copy,
   FileSearch, Link2, BarChart2, Calendar, Settings, XCircle, ArrowLeft
 } from 'lucide-react';
 import {
@@ -16,24 +16,23 @@ import {
   XAxis, YAxis, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts';
 import { useHistoricalStore } from '@/store/historicalStore';
-import { useForensicStore } from '@/store/forensicStore';
 import { useFindingsStore } from '@/store/findingsStore';
 import type {
   HistoricalResult, SuspiciousEvent,
-  TemporalWindow,
+  TemporalWindow, EvidenceIntegrity,
 } from '@/types/historical';
 import type { AlertSeverity } from '@/types/alert';
 import { HistoricalNetworkGraph } from '@/components/historical/HistoricalNetworkGraph';
-import { groupHistoricalEvents, significantActivities, SEVERITY_RANK } from '@/lib/activityGrouping';
-import { buildHistoricalReport, forensicPartFrom, historicalLimitations, nextSteps } from '@/lib/reportBuilder';
+import { groupHistoricalEvents, significantActivities, SEVERITY_RANK, type GroupedActivity } from '@/lib/activityGrouping';
+import { buildHistoricalReport, nextSteps } from '@/lib/reportBuilder';
 import { deriveRiskEntities, type DashboardEntity } from '@/utils/entityRisk';
-import { SeverityPill } from '@/components/activity/ActivityList';
 import { SEVERITY_STYLE } from '@/components/activity/severity';
 import { ActivityTimeline } from '@/components/activity/ActivityTimeline';
 import { ActivityInspector } from '@/components/activity/ActivityInspector';
 import { StageMap } from '@/components/activity/StageMap';
 import { toStageMapItems } from '@/components/activity/stageMapItems';
-import { PlainLanguagePanel } from '@/components/activity/PlainLanguagePanel';
+import { HistoricalOverview } from '@/components/historical/HistoricalOverview';
+import { INDICATORS_SECTION_ID } from '@/components/historical/overviewIndicators';
 import { Tabs } from '@/components/ui/Tabs';
 import { useFocusParam } from '@/hooks/useFocusParam';
 import { buildStageMap, affectedAssets, recommendedActions } from '@/lib/socPlaybook';
@@ -84,7 +83,7 @@ export function HistoricalAnalysisPage() {
   const navigate = useNavigate();
   const {
     status, progress, packetsProcessed, flowsDetected, currentStage,
-    error, result, isDemo, currentJobId, jobMeta,
+    error, result, integrity, isDemo, currentJobId, jobMeta,
     uploadPcap, loadDemoJob, clearJob,
   } = useHistoricalStore();
 
@@ -92,10 +91,6 @@ export function HistoricalAnalysisPage() {
     status === 'idle' ? 'upload' :
       status === 'completed' ? 'result' :
         status === 'failed' ? 'error' : 'processing';
-
-  function handleOpenForensic() {
-    if (currentJobId) navigate(`/forensic/${currentJobId}`);
-  }
 
   const { saveLocalReport } = useFindingsStore();
   function handleGenerateReport() {
@@ -106,8 +101,7 @@ export function HistoricalAnalysisPage() {
       isDemo,
       result,
       activities: groupHistoricalEvents(result.suspicious_events),
-      // Include forensic reasoning when it has been run for this capture
-      forensic: forensicPartFrom(useForensicStore.getState(), currentJobId),
+      integrity,
     });
     navigate(`/reports/${saveLocalReport(report)}`);
   }
@@ -151,19 +145,6 @@ export function HistoricalAnalysisPage() {
               {view === 'result' && (
                 <>
                   <button
-                    id="open-forensic-analysis-btn"
-                    onClick={handleOpenForensic}
-                    style={{
-                      display: 'flex', alignItems: 'center', gap: 6,
-                      fontSize: 12, fontWeight: 700, padding: '7px 16px', borderRadius: 8, border: 'none',
-                      background: 'linear-gradient(135deg, var(--primary), var(--secondary))',
-                      color: 'white', cursor: 'pointer', boxShadow: '0 2px 8px rgba(99,102,241,0.3)',
-                      transition: 'all 0.15s',
-                    }}
-                  >
-                    <Search size={12} /> Open Forensic Analysis
-                  </button>
-                  <button
                     id="generate-historical-report-btn"
                     onClick={handleGenerateReport}
                     style={{
@@ -200,7 +181,7 @@ export function HistoricalAnalysisPage() {
         {view === 'upload' && <UploadView onUpload={uploadPcap} onDemo={loadDemoJob} />}
         {view === 'processing' && <ProcessingView progress={progress} stage={currentStage} packets={packetsProcessed} flows={flowsDetected} jobId={currentJobId} />}
         {view === 'error' && <ErrorView error={error} onReset={clearJob} />}
-        {view === 'result' && result && <ResultView result={result} jobId={currentJobId} filename={jobMeta?.filename ?? ''} isDemo={isDemo} />}
+        {view === 'result' && result && <ResultView result={result} jobId={currentJobId} filename={jobMeta?.filename ?? ''} isDemo={isDemo} integrity={integrity} />}
       </div>
     </div>
   );
@@ -218,10 +199,10 @@ function UploadView({ onUpload, onDemo }: { onUpload: (f: File) => void; onDemo:
 
   function validateFile(file: File): string | null {
     const ext = file.name.toLowerCase().split('.').pop();
-    if (!['pcap', 'pcapng', 'cap', 'gz', 'dmp'].includes(ext ?? ''))
-      return `Unsupported format: .${ext}. Accepted: .pcap, .pcapng, .cap, .gz, .dmp`;
+    if (!['pcap', 'pcapng', 'cap', 'gz', 'dmp', 'zip'].includes(ext ?? ''))
+      return `Unsupported format: .${ext}. Accepted: .pcap, .pcapng, .cap, .gz, .dmp, .zip`;
     if (file.size === 0) return 'File is empty.';
-    if (file.size > 100 * 1024 * 1024) return 'File too large (max 100 MB).';
+    if (file.size > 300 * 1024 * 1024) return 'File too large (max 300 MB).';
     return null;
   }
 
@@ -257,7 +238,7 @@ function UploadView({ onUpload, onDemo }: { onUpload: (f: File) => void; onDemo:
         <input
           ref={inputRef}
           type="file"
-          accept=".pcap,.pcapng,.cap,.gz,.dmp"
+          accept=".pcap,.pcapng,.cap,.gz,.dmp,.zip"
           style={{ display: 'none' }}
           onChange={e => handleFiles(e.target.files)}
         />
@@ -274,7 +255,7 @@ function UploadView({ onUpload, onDemo }: { onUpload: (f: File) => void; onDemo:
             <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}>
               Drop a PCAP file here or click to browse
             </div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Supported: .pcap, .pcapng, .cap, .gz, .dmp · Max 100 MB</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Supported: .pcap, .pcapng, .cap, .gz, .dmp, .zip · Max 300 MB</div>
           </>
         )}
       </div>
@@ -390,9 +371,7 @@ function ProcessingView({ progress, stage, packets, flows, jobId }: {
         </div>
       </div>
 
-      <div style={{ fontSize: 11, color: 'var(--text-muted)', fontStyle: 'italic' }}>
-        Processing in an isolated historical job. Live monitoring is unaffected.
-      </div>
+      {/* Processing runs in an isolated historical job; live monitoring is unaffected. */}
     </div>
   );
 }
@@ -411,11 +390,7 @@ function ErrorView({ error, onReset }: { error: string | null; onReset: () => vo
       <div style={{ background: '#fee2e2', border: '1px solid #fca5a5', borderRadius: 12, padding: '14px 18px', fontSize: 12, color: '#b91c1c', marginBottom: 20, textAlign: 'left', lineHeight: 1.6 }}>
         {error ?? 'An unknown error occurred during processing.'}
       </div>
-      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 20, lineHeight: 1.6 }}>
-        This error is shown exactly as reported. The application will never silently substitute fake results for a failed real PCAP parse.
-        <br />
-        Only <strong>"Load Demo PCAP"</strong> uses synthetic data.
-      </div>
+      {/* The error is shown exactly as reported; a failed real PCAP parse is never replaced by fake results. Only "Load Demo PCAP" uses synthetic data. */}
       <button onClick={onReset} style={{ ...ghostBtnStyle, fontSize: 13, padding: '10px 24px' }}>
         <RefreshCw size={13} /> Try Again
       </button>
@@ -426,14 +401,14 @@ function ErrorView({ error, onReset }: { error: string | null; onReset: () => vo
 // ═══════════════════════════════════════════════════════════════════════════
 // RESULT VIEW
 // Ordered for an incident responder: A summary → B grouped activities (C deep inspection on click)
-// → who is involved → D major events → E relationships → F evidence & limitations.
+// → who is involved → D major events → E relationships → F evidence (capture details + hash integrity).
 // Normal traffic is summarised statistically instead of being listed.
 // ═══════════════════════════════════════════════════════════════════════════
 
 type ResultTab = 'overview' | 'activities' | 'entities' | 'timeline' | 'relationships' | 'evidence';
 
-function ResultView({ result, jobId, filename, isDemo }: {
-  result: HistoricalResult; jobId: string | null; filename: string; isDemo: boolean;
+function ResultView({ result, jobId, filename, isDemo, integrity }: {
+  result: HistoricalResult; jobId: string | null; filename: string; isDemo: boolean; integrity: EvidenceIntegrity | null;
 }) {
   const activities = useMemo(() => significantActivities(groupHistoricalEvents(result.suspicious_events)), [result]);
   const { entities } = useMemo(() => deriveRiskEntities(activities), [activities]);
@@ -456,6 +431,16 @@ function ResultView({ result, jobId, filename, isDemo }: {
     setInspectId(focus.id);
   }
 
+  // KPI "Indicators" → overview tab, then scroll once the section is mounted
+  const [scrollReq, setScrollReq] = useState(0);
+  useEffect(() => {
+    if (!scrollReq) return;
+    document.getElementById(INDICATORS_SECTION_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [scrollReq]);
+
+  const mostSevere = activities.reduce<GroupedActivity | null>(
+    (w, a) => (!w || SEVERITY_RANK[a.severity] > SEVERITY_RANK[w.severity] ? a : w), null);
+
   function locate(id: string) {
     setTab('entities');
     setHighlight({ id, key: Date.now() });
@@ -465,7 +450,8 @@ function ResultView({ result, jobId, filename, isDemo }: {
   const highRisk = entities.filter(e => e.riskLevel === 'High').length;
   const steps = nextSteps(activities);
   const protoTotal = result.protocol_distribution.reduce((sum, pr) => sum + pr.count, 0) || 1;
-  const suspiciousPairs = result.entity_relationships.filter(r => r.is_suspicious).length;
+  const suspiciousRels = useMemo(() => result.entity_relationships.filter(r => r.is_suspicious), [result]);
+  const suspiciousPairs = suspiciousRels.length;
   const selectedEntity = entityIp ?? entities[0]?.ip ?? null;
 
   return (
@@ -478,14 +464,18 @@ function ResultView({ result, jobId, filename, isDemo }: {
 
       {/* Always visible: headline figures + where the attack is in the kill chain */}
       <div data-tour="hist-kpis" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
-        <HistKpi label="Grouped Activities" value={activities.length.toString()} icon={<ShieldAlert size={16} />}
-          color={activities.length ? 'var(--color-warning)' : 'var(--color-live)'} sub={`from ${result.suspicious_events.length} detector indicators`} />
+        <HistKpi label="Indicators of Compromise Found" value={result.suspicious_events.length.toString()} icon={<ShieldAlert size={16} />}
+          color={result.suspicious_events.length ? 'var(--color-warning)' : 'var(--color-live)'} sub={`grouped into ${activities.length} activit${activities.length === 1 ? 'y' : 'ies'}`}
+          title="Show the indicators found in this capture"
+          onClick={() => { setTab('overview'); setScrollReq(n => n + 1); }} />
         <HistKpi label="Highest Severity" value={worst ?? 'None'} icon={<AlertTriangle size={16} />}
-          color={worst ? SEVERITY_STYLE[worst].color : 'var(--color-live)'} sub={`${activities.filter(a => a.severity === 'CRITICAL' || a.severity === 'HIGH').length} high / critical`} />
+          color={worst ? SEVERITY_STYLE[worst].color : 'var(--color-live)'} sub={`${activities.filter(a => a.severity === 'CRITICAL' || a.severity === 'HIGH').length} high / critical`}
+          title={mostSevere ? `Open the most severe activity: ${mostSevere.label}` : 'No activity to open'}
+          onClick={mostSevere ? () => setInspectId(mostSevere.id) : undefined} />
         <HistKpi label="Affected Assets" value={assets.length.toString()} icon={<Users size={16} />}
-          color="var(--primary)" sub={`${entities.length} suspicious entities · ${highRisk} high risk`} />
-        <HistKpi label="Capture" value={result.packet_count.toLocaleString()} icon={<Layers size={16} />}
-          color="var(--secondary)" sub={`packets · ${formatDuration(result.duration_seconds)} · ${result.flow_count} flows`} />
+          color="var(--primary)" sub={`${entities.length} suspicious entities · ${highRisk} high risk`}
+          title="Show affected assets and entities"
+          onClick={() => setTab('entities')} />
       </div>
       <div data-tour="stage-map" style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-default)', padding: '12px 14px' }}>
         <div style={{ ...subHeading, marginBottom: 8 }}>Attack stage map</div>
@@ -503,7 +493,7 @@ function ResultView({ result, jobId, filename, isDemo }: {
               { id: 'entities', label: 'Entities & Activities', count: entities.length },
               { id: 'timeline', label: 'Timeline' },
               { id: 'relationships', label: 'Relationships', count: suspiciousPairs },
-              { id: 'evidence', label: 'Evidence & Limits' },
+              { id: 'evidence', label: 'Evidence' },
             ]}
           />
         </div>
@@ -515,48 +505,16 @@ function ResultView({ result, jobId, filename, isDemo }: {
                 <CheckCircle2 size={16} color="#059669" /> No suspicious activity was detected in this capture.
               </div>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 18 }}>
-                <PlainLanguagePanel
-                  activities={activities}
-                  context="historical"
-                  totals={{ packets: result.packet_count, flows: result.flow_count, duration_seconds: result.duration_seconds }}
-                  onSelect={a => setInspectId(a.id)}
-                />
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  <div>
-                    <div style={subHeading}>Affected assets</div>
-                    {assets.length === 0 ? (
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>No internal asset affected.</div>
-                    ) : (
-                      <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 5 }}>
-                        {assets.slice(0, 5).map(x => (
-                          <li key={x.ip} style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 12 }}>
-                            <SeverityPill severity={x.severity} />
-                            <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--text-primary)' }}>{x.ip}</span>
-                            <span style={{ color: 'var(--text-muted)' }}>{x.role} — {x.impact}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                  <div>
-                    <div style={subHeading}>Recommended actions</div>
-                    <ol style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 5 }}>
-                      {actions.map((r, i) => (
-                        <li key={i} style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                          <strong style={{ color: r.priority === 'Immediate' ? '#b91c1c' : r.priority === 'Next' ? '#b45309' : 'var(--text-muted)' }}>{r.priority}:</strong> {r.action}
-                        </li>
-                      ))}
-                    </ol>
-                  </div>
-                  <div>
-                    <div style={subHeading}>Investigate next</div>
-                    <ol style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 5 }}>
-                      {steps.map((st, i) => <li key={i} style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{st}</li>)}
-                    </ol>
-                  </div>
-                </div>
-              </div>
+              <HistoricalOverview
+                activities={activities}
+                events={result.suspicious_events}
+                entities={entities}
+                assets={assets}
+                actions={actions}
+                steps={steps}
+                onInspect={id => setInspectId(id)}
+                onSelectEntity={ip => { setEntityIp(ip); setTab('entities'); }}
+              />
             )
           )}
 
@@ -605,7 +563,7 @@ function ResultView({ result, jobId, filename, isDemo }: {
           {tab === 'relationships' && (
             <div style={{ height: 440, borderRadius: 12, overflow: 'hidden', border: '1px solid var(--border-subtle)' }}>
               <ReactFlowProvider>
-                <HistoricalNetworkGraph relationships={result.entity_relationships.filter(r => r.is_suspicious)} />
+                <HistoricalNetworkGraph relationships={suspiciousRels} />
               </ReactFlowProvider>
             </div>
           )}
@@ -618,36 +576,31 @@ function ResultView({ result, jobId, filename, isDemo }: {
                   ['Capture file', filename || '—'],
                   ['Analysis ID', jobId ?? '—'],
                   ['Capture period', `${tsToTime(result.start_timestamp)} — ${tsToTime(result.end_timestamp)}`],
+                  ['Duration', formatDuration(result.duration_seconds)],
                   ['Analysis window', `${result.window_seconds}s`],
-                  ['Packets / flows', `${result.packet_count.toLocaleString()} / ${result.flow_count.toLocaleString()}`],
-                  ['Evidence hash', 'Computed in Forensic Analysis'],
+                  ...(integrity ? [
+                    ['File size', formatBytes(integrity.file_size)],
+                    ['Uploaded', tsToDateTime(integrity.upload_timestamp)],
+                    ['Processing completed', tsToDateTime(integrity.processing_completed)],
+                  ] as const : []),
                 ] as const).map(([k, v]) => (
-                  <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 11, padding: '4px 0', borderBottom: '1px solid var(--border-subtle)' }}>
+                  <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 12, padding: '5px 0', borderBottom: '1px solid var(--border-subtle)' }}>
                     <span style={{ color: 'var(--text-muted)' }}>{k}</span>
                     <span style={{ fontWeight: 700, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', textAlign: 'right', wordBreak: 'break-all' }}>{v}</span>
                   </div>
                 ))}
               </div>
-              <div>
-                <div style={subHeading}>Limitations</div>
-                <ul style={{ margin: 0, paddingLeft: 16, display: 'flex', flexDirection: 'column', gap: 5 }}>
-                  {historicalLimitations({ isDemo, result }).map((l, i) => (
-                    <li key={i} style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{l}</li>
-                  ))}
-                </ul>
-              </div>
+              <EvidenceHashBlock integrity={integrity} />
             </div>
           )}
         </div>
       </div>
 
+      {/* Historical activities group detector indicators; per-indicator packet bytes and payloads are not part of the analysis result. */}
       {inspected && (
         <ActivityInspector
           activity={inspected}
-          allActivities={activities}
           relationships={result.entity_relationships}
-          sourceNote="Historical activities group detector indicators; per-indicator packet bytes and payloads are not part of the analysis result."
-          onSelect={a => setInspectId(a.id)}
           onClose={() => setInspectId(null)}
         />
       )}
@@ -759,15 +712,97 @@ function EntityRiskTable({ entities, selectedIp, onSelect }: { entities: Dashboa
 // UTILITY COMPONENTS
 // ═══════════════════════════════════════════════════════════════════════════
 
-function HistKpi({ label, value, icon, color, sub }: { label: string; value: string; icon: React.ReactNode; color: string; sub: string }) {
+const INTEGRITY_STYLE: Record<EvidenceIntegrity['status'], { color: string; bg: string; border: string; icon: React.ReactNode; note: string }> = {
+  VERIFIED:    { color: '#059669', bg: '#d1fae5', border: 'rgba(5,150,105,0.35)', icon: <ShieldCheck size={14} />,
+                 note: 'SHA-256 computed from the uploaded file on receipt. Re-hash the original capture to confirm it is unchanged.' },
+  SIMULATED:   { color: '#d97706', bg: '#fef3c7', border: 'rgba(217,119,6,0.35)', icon: <AlertTriangle size={14} />,
+                 note: 'Built-in demo capture: the hash is a labelled placeholder, not a hash of real evidence.' },
+  UNAVAILABLE: { color: '#64748b', bg: 'var(--bg-input)', border: 'var(--border-default)', icon: <AlertCircle size={14} />,
+                 note: 'No hash was recorded for this capture.' },
+};
+
+function tsToDateTime(ts: number | null): string {
+  return ts ? new Date(ts * 1000).toLocaleString('en-US', { hour12: false }) : '—';
+}
+
+function HistKpi({ label, value, icon, color, sub, title, onClick }: {
+  label: string; value: string; icon: React.ReactNode; color: string; sub: string; title?: string; onClick?: () => void;
+}) {
+  const [hover, setHover] = useState(false);
+  const active = !!onClick && hover;
   return (
-    <div style={{ background: 'var(--bg-workspace)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-subtle)', padding: '14px' }}>
+    <div
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      title={title}
+      onClick={onClick}
+      onKeyDown={onClick ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } : undefined}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onFocus={() => setHover(true)}
+      onBlur={() => setHover(false)}
+      style={{
+        background: 'var(--bg-workspace)', borderRadius: 'var(--radius-lg)', padding: '14px',
+        border: `1px solid ${active ? 'var(--primary)' : 'var(--border-subtle)'}`,
+        cursor: onClick ? 'pointer' : 'default', outline: 'none',
+        transform: active ? 'translateY(-2px)' : 'none',
+        boxShadow: active ? 'var(--shadow-sm)' : 'none',
+        transition: 'border-color 0.15s, transform 0.15s, box-shadow 0.15s',
+      }}
+    >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
         <span style={{ color, display: 'flex', alignItems: 'center' }}>{icon}</span>
         <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>{label}</span>
       </div>
       <div style={{ fontSize: 22, fontWeight: 900, color, letterSpacing: '-0.5px', marginBottom: 2 }}>{value}</div>
       <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{sub}</div>
+    </div>
+  );
+}
+
+/** SHA-256 of the uploaded capture with its integrity status, shown on the Evidence tab. */
+function EvidenceHashBlock({ integrity }: { integrity: EvidenceIntegrity | null }) {
+  const [copied, setCopied] = useState(false);
+  if (!integrity) {
+    return (
+      <div>
+        <div style={subHeading}>Evidence hash (SHA-256)</div>
+        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Hash not available for this capture.</div>
+      </div>
+    );
+  }
+  const style = INTEGRITY_STYLE[integrity.status];
+  const sha = integrity.sha256;
+
+  function handleCopy() {
+    if (!sha) return;
+    navigator.clipboard.writeText(sha).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ ...subHeading, marginBottom: 0 }}>Evidence hash (SHA-256)</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 12px', borderRadius: 999, border: `1.5px solid ${style.border}`, background: style.bg, color: style.color, fontWeight: 800, fontSize: 11 }}>
+          {style.icon} {integrity.status}
+        </span>
+        {integrity.is_demo && <span style={{ fontSize: 11, color: '#d97706', fontWeight: 700 }}>Demo placeholder</span>}
+      </div>
+      <div style={{ background: 'var(--bg-workspace)', border: '1px solid var(--border-default)', borderRadius: 10, padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 10 }}>
+        <code style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: integrity.is_demo ? '#d97706' : 'var(--text-primary)', wordBreak: 'break-all', flex: 1, lineHeight: 1.5 }}>
+          {sha ?? 'Hash not available for this capture'}
+        </code>
+        {sha && (
+          <button onClick={handleCopy} title="Copy SHA-256"
+            style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 600, padding: '5px 10px', borderRadius: 8, border: '1px solid var(--border-default)', background: copied ? '#d1fae5' : 'var(--bg-card)', color: copied ? '#059669' : 'var(--text-secondary)', cursor: 'pointer' }}>
+            <Copy size={11} /> {copied ? 'Copied!' : 'Copy'}
+          </button>
+        )}
+      </div>
+      <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5 }}>{style.note}</div>
     </div>
   );
 }

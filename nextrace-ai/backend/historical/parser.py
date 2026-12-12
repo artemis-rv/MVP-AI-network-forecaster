@@ -509,6 +509,21 @@ def parse_pcap(path: str) -> list[dict[str, Any]]:
     if os.path.getsize(path) == 0:
         raise ValueError("Uploaded file is empty.")
 
+    # Fast path: header-only reader for pcap / pcapng / .gz / .zip (archives are streamed, never extracted)
+    try:
+        from backend.capture.fast_reader import read_records, is_archive, CaptureFormatError
+        try:
+            records = read_records(path)
+        except CaptureFormatError:
+            if is_archive(path):
+                raise
+            records = []
+        if records:
+            logger.info("Parsed %d packet records with the fast reader", len(records))
+            return records
+    except ImportError:
+        pass
+
     # Check magic bytes / file signature
     actual_path = _decompress_if_gzipped(path)
     is_temp_decomp = actual_path != path

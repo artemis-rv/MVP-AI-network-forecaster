@@ -26,6 +26,13 @@ export function AlertsPage() {
     if (statusParam) {
       setFilter('status', statusParam.toUpperCase());
     }
+    // Dashboard severity donut → /alerts?severity=CRITICAL
+    const severityParam = searchParams.get('severity')?.toUpperCase();
+    if (severityParam && ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(severityParam)) {
+      setFilter('severity', severityParam);
+    } else if (severityParam === 'ALL') {
+      setFilter('severity', '');   // dashboard "all alerts" link clears an earlier severity filter
+    }
   }, [fetchAlerts, fetchStats, searchParams, setFilter]);
 
   const activeFiltersCount = Object.values(filters).filter(v => v !== '').length;

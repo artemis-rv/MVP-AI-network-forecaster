@@ -1,5 +1,5 @@
 // NEXTRACE AI — Report TypeScript Types (Step 8)
-// Completely isolated from live, forecast, historical, forensic, simulation types.
+// Completely isolated from live, forecast, historical, simulation types.
 
 // ── Finding ───────────────────────────────────────────────────────────────────
 

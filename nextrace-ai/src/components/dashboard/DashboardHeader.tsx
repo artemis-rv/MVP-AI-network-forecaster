@@ -24,7 +24,6 @@ export function DashboardHeader() {
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'flex-start',
-        marginBottom: 28,
         flexWrap: 'wrap',
         gap: 16,
       }}

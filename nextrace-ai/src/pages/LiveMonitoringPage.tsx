@@ -1,28 +1,33 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Play, Square, WifiOff, RotateCcw, Trash2,
-  Filter, RefreshCw, AlertTriangle, ShieldAlert, CheckCircle2, ShieldCheck, Clock, Activity,
-  ChevronDown, ChevronRight,
+  Play, Square, WifiOff, RotateCcw,
+  RefreshCw, ShieldAlert, ShieldCheck,
 } from 'lucide-react';
-import {
-  ResponsiveContainer, AreaChart, Area,
-  XAxis, YAxis, CartesianGrid, Tooltip,
-} from 'recharts';
+// LIVE NETWORK ACTIVITY CHART — disabled for now; uncomment to restore.
+// import { Activity } from 'lucide-react';
+// import {
+//   ResponsiveContainer, AreaChart, Area,
+//   XAxis, YAxis, CartesianGrid, Tooltip,
+// } from 'recharts';
 import { useLiveStore } from '@/store/liveStore';
 import { useAppStore } from '@/store/appStore';
 import { apiService } from '@/services/api';
 import { wsService } from '@/services/websocket';
 import type { DemoMode, WindowSecs } from '@/types/live';
-import { significantActivities } from '@/lib/activityGrouping';
+import { significantActivities, type GroupedActivity } from '@/lib/activityGrouping';
 import { ActivityList } from '@/components/activity/ActivityList';
-import { ActivityInspector } from '@/components/activity/ActivityInspector';
 import { useFocusParam } from '@/hooks/useFocusParam';
-import type { TemporalState } from '@/types/live';
 
 
 const WINDOW_OPTIONS: WindowSecs[] = [5, 10, 15, 30, 60];
 
+const MODE_STYLE: Record<DemoMode, { label: string; color: string; bg: string }> = {
+  benign:     { label: 'Benign Traffic',    color: 'var(--color-live)',     bg: 'var(--color-live-light)' },
+  suspicious: { label: 'Suspicious Demo',   color: 'var(--color-critical)', bg: 'var(--color-critical-light)' },
+};
+
+/* LIVE NETWORK ACTIVITY CHART — disabled for now; uncomment to restore.
 function generateZeroChartData(rangeMinutes: number) {
   const data = [];
   const now = Date.now();
@@ -43,6 +48,13 @@ function generateZeroChartData(rangeMinutes: number) {
   }
   return data;
 }
+*/
+
+/** Activity row → Attack Prediction with its attacker selected and its packets highlighted. */
+function investigateHref(a: GroupedActivity): string {
+  const ip = a.sources[0] ?? a.targets[0] ?? '';
+  return `/attack-prediction?ip=${encodeURIComponent(ip)}&source=entity&activity=${encodeURIComponent(a.id)}`;
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 export function LiveMonitoringPage() {
@@ -50,17 +62,13 @@ export function LiveMonitoringPage() {
   const { addToast } = useAppStore();
   const {
     wsConnected, session, backendAvailable, setBackendAvailable,
-    displayEvents, clearEvents,
-    currentTemporal, temporalHistory,
-    searchQuery, setSearchQuery,
+    // currentTemporal, temporalHistory,  (used only by the disabled chart)
     windowSeconds, mode, setWindowSeconds, setMode,
     activities, trafficSummary, runId,
   } = useLiveStore();
-  const [inspectId, setInspectId] = useState<string | null>(null);
   const grouped = useMemo(() => significantActivities(activities), [activities]);
-  const inspected = inspectId ? activities.find(a => a.id === inspectId) ?? null : null;
+  const modes: DemoMode[] = ['benign', 'suspicious'];
   const alertCount = grouped.reduce((n, a) => n + a.alertIds.length, 0);
-  const [showPackets, setShowPackets] = useState(false);
 
   // Deep link (?focus=ACT-0003) and timeline "Show in activity list" → exact row, highlighted
   const [highlight, setHighlight] = useState<{ id: string; key: string | number } | null>(null);
@@ -69,13 +77,13 @@ export function LiveMonitoringPage() {
   if (focus && focus.key !== handledFocus && activities.some(a => a.id === focus.id)) {
     setHandledFocus(focus.key);
     setHighlight(focus);
-    setInspectId(focus.id);
   }
 
   const isRunning = session?.running ?? false;
   const [starting, setStarting] = useState(false);
   const [stopping, setStopping] = useState(false);
 
+  /* LIVE NETWORK ACTIVITY CHART — disabled for now; uncomment to restore.
   const [chartTimeRange, setChartTimeRange] = useState<1 | 5 | 15>(1);
 
   const realChartData = useMemo(() => {
@@ -148,6 +156,7 @@ export function LiveMonitoringPage() {
     const filtered = liveChartData.filter(d => d.timestamp >= cutoff);
     return filtered.length > 0 ? filtered : generateZeroChartData(chartTimeRange);
   }, [liveChartData, chartTimeRange]);
+  */
 
   // Check backend health and sync running session status on mount / route switch
   useEffect(() => {
@@ -166,20 +175,6 @@ export function LiveMonitoringPage() {
       })
       .catch(() => setBackendAvailable(false));
   }, [setBackendAvailable, wsConnected]);
-
-  // ── Filtered events ──────────────────────────────────────────
-  const filteredEvents = useMemo(() => {
-    if (!searchQuery.trim()) return displayEvents;
-    const q = searchQuery.toLowerCase();
-    return displayEvents.filter(e => {
-      const parts = [
-        e.src_ip, e.dst_ip, e.protocol, e.classification,
-        String(e.src_port), String(e.dst_port), e.payload_info || ''
-      ].map(p => p.toLowerCase());
-      return parts.some(p => p.includes(q));
-    });
-  }, [displayEvents, searchQuery]);
-
 
 
   // ── Start / Stop handlers ────────────────────────────────────
@@ -244,7 +239,7 @@ export function LiveMonitoringPage() {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
+    <div className="page-fit">
       {/* ── Page Header ── */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, paddingBottom: 16, borderBottom: '1px solid var(--border-subtle)', flexShrink: 0 }}>
         <div>
@@ -258,12 +253,10 @@ export function LiveMonitoringPage() {
             Real-time demo traffic stream · Temporal aggregation · Feature engineering
           </p>
         </div>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, color: 'var(--text-muted)', fontStyle: 'italic', background: 'var(--color-warning-light)', border: '1px solid var(--color-warning)', borderRadius: 8, padding: '6px 12px' }}>
-          <AlertTriangle size={12} /> SIMULATED DEMO TRAFFIC — not real network telemetry
-        </div>
+        {/* Simulated demo traffic — not real network telemetry. */}
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 20, paddingTop: 16, paddingBottom: 40 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16, paddingTop: 16, flex: 1, minHeight: 0 }}>
         {/* ── Backend unavailable warning ── */}
         {!backendAvailable && (
           <div style={{ background: 'var(--color-critical-light)', border: '1px solid var(--color-critical)', borderRadius: 12, padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
@@ -283,14 +276,14 @@ export function LiveMonitoringPage() {
         )}
 
         {/* ── Control Panel ── */}
-        <div style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-sm)', padding: '18px 20px' }}>
+        <div style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-sm)', padding: '18px 20px', flexShrink: 0 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'flex-end' }}>
 
             {/* Traffic Mode */}
             <div>
               <div style={labelStyle}>Traffic Mode</div>
               <div style={{ display: 'flex', gap: 6 }}>
-                {(['benign', 'suspicious'] as DemoMode[]).map(m => (
+                {modes.map(m => (
                   <button
                     key={m}
                     disabled={isRunning}
@@ -298,16 +291,16 @@ export function LiveMonitoringPage() {
                     style={{
                       padding: '8px 16px', borderRadius: 8, border: '1px solid',
                       fontSize: 13, fontWeight: 600, cursor: isRunning ? 'not-allowed' : 'pointer',
-                      borderColor: mode === m ? (m === 'suspicious' ? 'var(--color-critical)' : 'var(--color-live)') : 'var(--border-default)',
-                      background: mode === m ? (m === 'suspicious' ? 'var(--color-critical-light)' : 'var(--color-live-light)') : 'var(--bg-card)',
-                      color: mode === m ? (m === 'suspicious' ? 'var(--color-critical)' : 'var(--color-live)') : 'var(--text-secondary)',
+                      borderColor: mode === m ? MODE_STYLE[m].color : 'var(--border-default)',
+                      background: mode === m ? MODE_STYLE[m].bg : 'var(--bg-card)',
+                      color: mode === m ? MODE_STYLE[m].color : 'var(--text-secondary)',
                       opacity: isRunning ? 0.6 : 1,
                       transition: 'all var(--transition-fast)',
                     }}
                   >
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       {m === 'suspicious' ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
-                      {m === 'suspicious' ? 'Suspicious Demo' : 'Benign Traffic'}
+                      {MODE_STYLE[m].label}
                     </span>
                   </button>
                 ))}
@@ -387,8 +380,8 @@ export function LiveMonitoringPage() {
         </div>
 
         {/* ── Grouped activities ── */}
-        <div>
-          <div data-tour="live-activities" style={panelStyle}>
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <div data-tour="live-activities" style={{ ...panelStyle, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 20px', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap', gap: 8 }}>
               <div>
                 <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>Detected Activities</h3>
@@ -401,17 +394,16 @@ export function LiveMonitoringPage() {
             <ActivityList
               activities={grouped}
               live
-              onSelect={a => setInspectId(a.id)}
+              onSelect={a => navigate(investigateHref(a))}
               highlight={highlight}
-              maxHeight={320}
-              emptyText={isRunning ? 'No suspicious activity grouped yet — benign traffic is summarised in the chart below.' : 'Start a live session to group suspicious traffic into activities.'}
+              fill
+              emptyText={isRunning ? 'No suspicious activity grouped yet.' : 'Start a live session to group suspicious traffic into activities.'}
             />
           </div>
         </div>
 
-        {/* ── Two-column: Chart + Temporal State ── */}
-        <div style={{ flexShrink: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr)', gap: 20 }}>
-          {/* Live Chart */}
+        {/* LIVE NETWORK ACTIVITY CHART — disabled for now; uncomment to restore.
+                <div style={{ flexShrink: 0 }}>
           <div style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-sm)', padding: 20 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -423,7 +415,7 @@ export function LiveMonitoringPage() {
                 </span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Synthetic telemetry · rolling temporal windows</span>
+                Synthetic telemetry · rolling temporal windows
                 <div style={{ display: 'flex', gap: 4, background: 'var(--bg-workspace)', padding: 2, borderRadius: 6 }}>
                   {[1, 5, 15].map(m => (
                     <button
@@ -473,105 +465,13 @@ export function LiveMonitoringPage() {
                 <Area yAxisId="right" type="stepAfter" dataKey="suspicious" name="Suspicious Events" stroke="#ef4444" strokeWidth={1.5} fill="url(#gLiveSusp)" dot={false} activeDot={{ r: 4, strokeWidth: 0, fill: '#ef4444' }} isAnimationActive={false} />
               </AreaChart>
             </ResponsiveContainer>
-            
-          </div>
 
-          {/* Temporal State Panel */}
-          <TemporalStatePanel
-            state={currentTemporal}
-            baseline={currentTemporal?.partial ? temporalHistory[temporalHistory.length - 1] ?? null : temporalHistory[temporalHistory.length - 2] ?? null}
-            windowSeconds={windowSeconds}
-          />
+          </div>
         </div>
-
-        {/* ── Filters + Packet Table ── */}
-        <div data-tour="live-packets" style={{ flexShrink: 0, background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-sm)', overflow: 'hidden' }}>
-          {/* Table header */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 20px', borderBottom: showPackets ? '1px solid var(--border-subtle)' : 'none', flexWrap: 'wrap', gap: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <button
-                type="button"
-                onClick={() => setShowPackets(v => !v)}
-                aria-expanded={showPackets}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
-              >
-                {showPackets ? <ChevronDown size={16} color="var(--text-muted)" /> : <ChevronRight size={16} color="var(--text-muted)" />}
-                <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>Raw Packet Stream</h3>
-              </button>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                {filteredEvents.length} / {displayEvents.length}
-              </span>
-              {isRunning && <PulseDot color="var(--color-live)" label="LIVE" />}
-            </div>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button onClick={clearEvents} style={btnStyle('ghost-sm')}>
-                <Trash2 size={12} /> Clear
-              </button>
-            </div>
-          </div>
-
-          {showPackets && <>
-          {/* Filter Row */}
-          <div style={{ display: 'flex', gap: 10, padding: '10px 20px', borderBottom: '1px solid var(--border-subtle)', alignItems: 'center', background: 'var(--bg-workspace)' }}>
-            <Filter size={14} color="var(--text-muted)" />
-            <input
-              type="text"
-              placeholder="Apply a display filter (e.g. 192.168.1.1, tcp, .exe)..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              style={{ flex: 1, padding: '6px 12px', fontSize: 13, border: '1px solid var(--border-default)', borderRadius: 6, outline: 'none', fontFamily: 'var(--font-mono)' }}
-            />
-          </div>
-
-          {/* Packet Table */}
-          <div style={{ overflowX: 'auto', maxHeight: 340, overflowY: 'auto' }}>
-            {filteredEvents.length === 0 ? (
-              <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                {isRunning ? (
-                  <>
-                    <Clock size={15} color="var(--primary)" />
-                    <span>Waiting for events…</span>
-                  </>
-                ) : (
-                  <>
-                    <Play size={15} color="var(--color-live)" />
-                    <span>Start a live demo session to see packet events.</span>
-                  </>
-                )}
-              </div>
-            ) : (
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                <thead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
-                  <tr style={{ background: 'var(--bg-workspace)' }}>
-                    {['Timestamp', 'Protocol', 'Source IP', 'Dest IP', 'Size', 'Info', 'Class'].map(col => (
-                      <th key={col} style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 600, color: 'var(--text-muted)', letterSpacing: '0.3px', textTransform: 'uppercase', fontSize: 10, whiteSpace: 'nowrap', borderBottom: '1px solid var(--border-default)' }}>{col}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredEvents.map((ev, i) => (
-                    <PacketRow key={ev.id ?? i} event={ev} />
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-          </>}
-        </div>
-
+        */}
       </div>
 
-      {inspected && (
-        <ActivityInspector
-          activity={inspected}
-          allActivities={grouped}
-          live
-          sourceNote="Traffic comes from the live demo generator (synthetic packets)."
-          onSelect={a => setInspectId(a.id)}
-          onInvestigate={ip => navigate(`/investigation?ip=${encodeURIComponent(ip)}&source=entity`)}
-          onClose={() => setInspectId(null)}
-        />
-      )}
+      {/* Traffic comes from the live demo generator (synthetic packets). */}
     </div>
   );
 }
@@ -604,156 +504,6 @@ function PulseDot({ color, label }: { color: string; label: string }) {
   );
 }
 
-/** Current window vs the last closed window; values flash when they change and show ▲/▼ deltas. */
-function TemporalStatePanel({ state, baseline, windowSeconds }: {
-  state: TemporalState | null;
-  baseline: TemporalState | null;
-  windowSeconds: number;
-}) {
-  const progress = state?.partial ? Math.round((state.window_progress ?? 0) * 100) : 100;
-  // Counts in a filling window are compared pro-rata, so a half-full window is not reported as a drop.
-  const scale = state?.partial ? Math.max(0.05, state.window_progress ?? 1) : 1;
-  const base = (k: keyof TemporalState) => (baseline ? Number(baseline[k]) * scale : undefined);
-  const rateBase = (k: keyof TemporalState) => (baseline ? Number(baseline[k]) : undefined);
-  return (
-    <div data-tour="temporal-state" style={{ background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-sm)', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>Temporal State</h3>
-        <span style={{ fontSize: 10, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: 'var(--primary-light)', color: 'var(--primary)' }}>
-          {windowSeconds}s window
-        </span>
-      </div>
-
-      {!state ? (
-        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: 12, textAlign: 'center', minHeight: 120 }}>
-          Waiting for traffic — the first figures appear about a second after Start.
-        </div>
-      ) : (
-        <>
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: 'var(--text-muted)', marginBottom: 3 }}>
-              <span>{state.partial ? `Window filling · ${Math.round(progress * windowSeconds / 100)}/${windowSeconds}s` : 'Window closed'}</span>
-              <span>{baseline ? 'Δ vs previous window' : 'first window'}</span>
-            </div>
-            <div style={{ height: 4, borderRadius: 2, background: 'var(--bg-input)', overflow: 'hidden' }}>
-              <div style={{ width: `${progress}%`, height: '100%', background: 'var(--primary)', transition: 'width 0.9s linear' }} />
-            </div>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            <FeatureChip label="Packets" value={state.packet_count} prev={base('packet_count')} />
-            <FeatureChip label="Bytes" value={state.byte_count} prev={base('byte_count')} format={v => `${(v / 1024).toFixed(1)} KB`} />
-            <FeatureChip label="Benign" value={state.benign_count} prev={base('benign_count')} color="var(--color-live)" />
-            <FeatureChip label="Suspicious" value={state.suspicious_count} prev={base('suspicious_count')} color="var(--color-critical)" riskUp />
-            <FeatureChip label="Flows" value={state.flow_count} prev={base('flow_count')} />
-            <FeatureChip label="Src IPs" value={state.unique_src_ips} prev={rateBase('unique_src_ips')} />
-            <FeatureChip label="Dst IPs" value={state.unique_dst_ips} prev={rateBase('unique_dst_ips')} riskUp />
-            <FeatureChip label="Dst Ports" value={state.unique_dst_ports} prev={rateBase('unique_dst_ports')} riskUp />
-          </div>
-          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
-            <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 6 }}>Derived Features</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <FeatureRow label="Conn Rate" value={`${state.connection_rate.toFixed(2)} pkt/s`} delta={deltaText(state.connection_rate, rateBase('connection_rate'), 2)} />
-              <FeatureRow label="Mean Size" value={`${state.mean_packet_size.toFixed(0)} B`} delta={deltaText(state.mean_packet_size, rateBase('mean_packet_size'), 0)} />
-              <FeatureRow label="Susp Ratio" value={`${(state.suspicious_ratio * 100).toFixed(1)}%`} color={state.suspicious_ratio > 0.3 ? 'var(--color-critical)' : undefined}
-                delta={deltaText(state.suspicious_ratio * 100, baseline ? baseline.suspicious_ratio * 100 : undefined, 1, 'pt')} />
-              <FeatureRow label="TCP" value={state.tcp_count.toString()} />
-              <FeatureRow label="UDP / DNS" value={`${state.udp_count} / ${state.dns_count}`} />
-            </div>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-function deltaText(v: number, prev: number | undefined, digits: number, unit = ''): string | undefined {
-  if (prev === undefined) return undefined;
-  const d = v - prev;
-  if (Math.abs(d) < Math.pow(10, -digits)) return '±0';
-  return `${d > 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(digits)}${unit}`;
-}
-
-function PacketRow({ event }: { event: import('@/types/live').PacketEvent & { id?: string } }) {
-  const navigate = useNavigate();
-  const [hov, setHov] = useState(false);
-  const isSusp = event.classification === 'suspicious';
-  return (
-    <tr
-      style={{ borderBottom: '1px solid var(--border-subtle)', background: hov ? 'var(--bg-workspace)' : isSusp ? 'rgba(239,68,68,0.02)' : 'transparent', transition: 'background 0.1s', cursor: 'pointer' }}
-      onMouseEnter={() => setHov(true)}
-      onMouseLeave={() => setHov(false)}
-      onClick={() => navigate(`/investigation?ip=${event.src_ip}`)}
-    >
-      <td style={{ padding: '6px 12px', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-        {new Date(event.timestamp).toLocaleTimeString('en-US', { hour12: false })}
-      </td>
-      <td style={{ padding: '6px 12px' }}>
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700, color: protocolColor(event.protocol) }}>
-          {event.protocol}
-        </span>
-      </td>
-      <td style={{ padding: '6px 12px', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>{event.src_ip} <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>:{event.src_port}</span></td>
-      <td style={{ padding: '6px 12px', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>{event.dst_ip} <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>:{event.dst_port}</span></td>
-      <td style={{ padding: '6px 12px', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{event.packet_size}B</td>
-      <td style={{ padding: '6px 12px', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', fontSize: 11, maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={event.payload_info}>
-        {event.payload_info || '-'}
-      </td>
-      <td style={{ padding: '6px 12px' }}>
-        <span style={{
-          display: 'inline-flex', alignItems: 'center', gap: 4,
-          fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 999,
-          background: isSusp ? 'var(--color-critical-light)' : 'var(--color-live-light)',
-          color: isSusp ? 'var(--color-critical)' : 'var(--color-live)',
-        }}>
-          {isSusp ? <ShieldAlert size={10} /> : <CheckCircle2 size={10} />}
-          {isSusp ? 'suspicious' : 'benign'}
-        </span>
-      </td>
-    </tr>
-  );
-}
-
-
-
-
-
-
-/** A figure that flashes when it changes; ▲/▼ compares with the previous window (red when a rise means more risk). */
-function FeatureChip({ label, value, prev, color, format, riskUp }: {
-  label: string; value: number; prev?: number; color?: string; format?: (v: number) => string; riskUp?: boolean;
-}) {
-  const diff = prev === undefined ? 0 : value - prev;
-  const pct = prev ? Math.round((diff / prev) * 100) : 0;
-  const significant = prev !== undefined && Math.abs(pct) >= 10;
-  const deltaColor = !significant ? 'var(--text-muted)' : (diff > 0) === Boolean(riskUp) ? 'var(--color-critical)' : 'var(--color-live)';
-  return (
-    <div key={value} className={riskUp && diff > 0 && significant ? 'value-up' : undefined}
-      style={{ background: 'var(--bg-workspace)', borderRadius: 8, padding: '6px 10px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 2 }}>
-        <span style={{ fontSize: 9, color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.4px' }}>{label}</span>
-        {prev !== undefined && (
-          <span title="Change vs previous window (pro-rata while the window fills)" style={{ fontSize: 9, fontWeight: 700, color: deltaColor }}>
-            {diff === 0 || pct === 0 ? '±0' : `${diff > 0 ? '▲' : '▼'}${Math.abs(pct)}%`}
-          </span>
-        )}
-      </div>
-      <div style={{ fontSize: 15, fontWeight: 800, color: color ?? 'var(--text-primary)', letterSpacing: '-0.5px' }}>{format ? format(value) : value.toLocaleString()}</div>
-    </div>
-  );
-}
-
-function FeatureRow({ label, value, color, delta }: { label: string; value: string; color?: string; delta?: string }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{label}</span>
-      <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 6 }}>
-        {delta && <span style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{delta}</span>}
-        <span style={{ fontSize: 12, fontWeight: 700, color: color ?? 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>{value}</span>
-      </span>
-    </div>
-  );
-}
-
 function StatChip({ label, value, color, mono }: { label: string; value: string; color?: string; mono?: boolean }) {
   return (
     <div>
@@ -778,8 +528,4 @@ function btnStyle(variant: string): React.CSSProperties {
   if (variant === 'secondary-sm') return { ...base, padding: '5px 12px', fontSize: 12, background: 'var(--primary-light)', color: 'var(--primary)', borderColor: 'var(--primary)' };
   if (variant === 'ghost-sm') return { ...base, padding: '5px 12px', fontSize: 12, background: 'var(--bg-card)', color: 'var(--text-secondary)', borderColor: 'var(--border-default)' };
   return base;
-}
-
-function protocolColor(proto: string): string {
-  return { TCP: '#6366f1', UDP: '#06b6d4', ICMP: '#f59e0b', DNS: '#10b981', HTTP: '#8b5cf6' }[proto] ?? 'var(--text-secondary)';
 }

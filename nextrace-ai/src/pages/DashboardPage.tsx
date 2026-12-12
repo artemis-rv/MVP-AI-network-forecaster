@@ -2,34 +2,32 @@ import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import { KpiCard } from '@/components/dashboard/KpiCard';
-import { LiveNetworkChart } from '@/components/dashboard/LiveNetworkChart';
 import { AttackForecast } from '@/components/dashboard/AttackForecast';
 import { NetworkEntities } from '@/components/dashboard/NetworkEntities';
-import { RecentAlerts } from '@/components/dashboard/RecentAlerts';
 import { LatestReports } from '@/components/dashboard/LatestReports';
+import { ThreatBreakdown, tacticBreakdown } from '@/components/dashboard/ThreatBreakdown';
 import { kpiData } from '@/data/mockData';
 import { useLiveStore } from '@/store/liveStore';
 import { useAlertStore } from '@/store/alertStore';
-import { useForecastStore } from '@/store/forecastStore';
 import { deriveRiskEntities } from '@/utils/entityRisk';
+import { significantActivities } from '@/lib/activityGrouping';
 import {
-  ShieldAlert, Shield, TrendingUp, CheckCircle
+  ShieldAlert, Shield, Crosshair, CheckCircle
 } from 'lucide-react';
 
 const kpiIcons = [
   <ShieldAlert size={20} />,
   <Shield size={20} />,
-  <TrendingUp size={20} />,
+  <Crosshair size={20} />,
   <CheckCircle size={20} />,
 ];
 
 export function DashboardPage() {
   const navigate = useNavigate();
-  const { session, temporalHistory, activities, runId } = useLiveStore();
+  const { session, activities, runId } = useLiveStore();
   const { stats, alerts, fetchStats, fetchAlerts } = useAlertStore();
   const [entityRiskFilter, setEntityRiskFilter] = useState<'ALL' | 'HIGH' | 'MEDIUM' | 'LOW'>('ALL');
   const [highlightEntities, setHighlightEntities] = useState(false);
-  const { currentForecast } = useForecastStore();
   const isLive = session?.running ?? false;
 
   useEffect(() => {
@@ -40,49 +38,17 @@ export function DashboardPage() {
   // Top Risk Entities: derived only from grouped activities observed in the current live session
   const { entities, counts: entityCounts } = useMemo(() => deriveRiskEntities(activities), [activities]);
 
-  // Chart data: use real temporal history if available, else mock
-  const chartData = useMemo(() => {
-    if (temporalHistory.length === 0) return undefined;
-    const list = temporalHistory.map((t, idx) => {
-      let dateObj = new Date(Date.now() - (temporalHistory.length - 1 - idx) * 10000);
-      if (t.window_end) {
-        const raw = String(t.window_end).replace(/\+00:00Z$/, 'Z').replace(/\+00:00$/, 'Z');
-        const d = new Date(raw);
-        if (!isNaN(d.getTime())) {
-          dateObj = d;
-        } else {
-          const num = Number(raw);
-          if (!isNaN(num)) {
-            dateObj = new Date(num < 1e11 ? num * 1000 : num);
-          }
-        }
-      }
-      
-      const timeStr = isNaN(dateObj.getTime()) ? '--:--:--' : dateObj.toLocaleTimeString('en-US', { hour12: false });
+  // Attack categories (MITRE tactic per grouped activity). The Top Tactic KPI and the category chart
+  // share this ranking: most activities first, then most events.
+  const significant = useMemo(() => significantActivities(activities), [activities]);
+  const tactics = useMemo(() => tacticBreakdown(significant), [significant]);
 
-      return {
-        timestamp: dateObj.getTime(),
-        time: timeStr,
-        total: t.packet_count,
-        events: t.suspicious_count,
-      };
-    });
-
-    if (list.length === 1) {
-      const first = list[0];
-      return [
-        {
-          timestamp: first.timestamp - 10000,
-          time: new Date(first.timestamp - 10000).toLocaleTimeString('en-US', { hour12: false }),
-          total: Math.max(0, Math.floor(first.total * 0.5)),
-          events: 0,
-        },
-        first,
-      ];
-    }
-    return list;
-  }, [temporalHistory]);
-
+  // While a live session runs, refresh alert counts often so the KPIs track new alerts promptly
+  useEffect(() => {
+    if (!isLive) return;
+    const t = setInterval(() => { fetchStats(); fetchAlerts(); }, 3000);
+    return () => clearInterval(t);
+  }, [isLive, fetchStats, fetchAlerts]);
 
   const handleKpiClick = (kpiId: string, defaultLink: string) => {
     if (kpiId === 'entities') {
@@ -104,7 +70,7 @@ export function DashboardPage() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: '100%' }}>
       {/* Header */}
       <DashboardHeader />
 
@@ -112,8 +78,9 @@ export function DashboardPage() {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: 16,
+          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+          gap: 12,
+          flexShrink: 0,
         }}
       >
         {kpiData.map((kpi, i) => {
@@ -121,19 +88,27 @@ export function DashboardPage() {
 
           let val = kpi.value;
           let comp = kpi.comparison;
-          let change = kpi.change;
-          let changeType: 'up' | 'down' | 'neutral' = kpi.changeType;
           let hoverDetails = kpi.hoverDetails;
 
           if (kpi.id === 'alerts') {
             val = stats?.total ?? alerts.length;
-            comp = `${(stats?.open ?? 0) + (stats?.in_progress ?? 0)} unresolved threats`;
+            const unresolved = (stats?.open ?? 0) + (stats?.in_progress ?? 0);
+            comp = unresolved === 0 ? 'none unresolved' : unresolved === val ? 'unresolved threats' : `${unresolved} still unresolved`;
+            const latest = [...alerts].sort((x, y) => Date.parse(y.created_at) - Date.parse(x.created_at))[0];
+            hoverDetails = {
+              title: 'Alert summary',
+              items: [
+                { label: 'Total Alerts', value: stats?.total ?? alerts.length },
+                { label: 'Unresolved', value: unresolved, highlight: 'warning' as const },
+                { label: 'Critical', value: stats?.critical ?? 0, highlight: 'critical' as const },
+                { label: 'High', value: stats?.high ?? 0, highlight: 'warning' as const },
+                { label: 'Latest', value: latest?.title ?? 'None yet' },
+              ],
+            };
           } else if (kpi.id === 'entities') {
             // Dynamically map to Top Risk Entities!
             val = entityCounts.high;
-            comp = entityCounts.high > 0 ? `${entityCounts.high} requiring attention` : 'All entities normal';
-            change = entityCounts.high > 0 ? `+${entityCounts.high}` : '0';
-            changeType = entityCounts.high > 0 ? 'up' : 'neutral';
+            comp = entityCounts.high > 0 ? 'requiring attention' : 'all entities normal';
             hoverDetails = {
               title: 'Top Risk Entities',
               items: [
@@ -144,38 +119,21 @@ export function DashboardPage() {
                 { label: 'Total Tracked', value: entityCounts.total },
               ]
             };
-          } else if (kpi.id === 'predictions') {
-            const hasAttack = currentForecast && !currentForecast.is_benign;
-            val = hasAttack ? 1 : 0;
-            comp = 'predicted progressions';
-            change = hasAttack ? 'Active' : 'Clear';
-            changeType = hasAttack ? 'up' : 'neutral';
-            
-            if (hasAttack) {
-              hoverDetails = {
-                title: 'Active Attack Paths',
-                items: [
-                  { label: 'Active Paths', value: 1 },
-                  { label: 'Current', value: currentForecast.current_stage || 'Unknown', highlight: 'warning' as const },
-                  { label: 'Next', value: currentForecast.predicted_next_stage || 'Unknown', highlight: 'critical' as const },
-                  { label: 'Confidence', value: `${(currentForecast.confidence * 100).toFixed(0)}%`, highlight: 'live' as const },
-                  { label: 'Target', value: currentForecast.target || 'Network' },
-                ]
-              };
-            } else {
-              hoverDetails = {
-                title: 'Active Attack Paths',
-                items: [
-                  { label: 'Active Paths', value: 0 },
-                  { label: 'Status', value: 'No active attacks predicted', highlight: 'primary' as const },
-                ]
-              };
-            }
+          } else if (kpi.id === 'tactic') {
+            const top = tactics[0];
+            val = top?.stage ?? '—';
+            comp = top
+              ? `${top.activities} activit${top.activities === 1 ? 'y' : 'ies'} · ${top.events.toLocaleString()} events`
+              : 'no attack activity observed';
+            hoverDetails = {
+              title: 'Events by tactic',
+              items: tactics.length
+                ? tactics.map((t, idx) => ({ label: t.stage, value: `${t.activities} · ${t.events.toLocaleString()} ev`, highlight: idx === 0 ? 'critical' as const : undefined }))
+                : [{ label: 'Status', value: 'No attack activity observed', highlight: 'primary' as const }],
+            };
           } else if (kpi.id === 'resolutions') {
             val = stats?.resolved ?? 0;
             comp = 'resolved alerts';
-            change = '';
-            changeType = 'neutral';
             hoverDetails = {
               title: 'Recent Resolutions',
               items: [
@@ -189,8 +147,6 @@ export function DashboardPage() {
               key={kpi.id}
               label={kpi.label}
               value={val}
-              change={change}
-              changeType={changeType}
               comparison={comp}
               color={kpi.color as 'critical' | 'warning' | 'primary' | 'secondary'}
               icon={kpiIcons[i]}
@@ -202,41 +158,46 @@ export function DashboardPage() {
         })}
       </div>
 
-      {/* Top Row: Charts */}
+      {/* Forecast (left) · Top risk entities + latest reports (right); fills the rest of the screen */}
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
+          gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+          gridTemplateRows: 'minmax(0, 1fr)',
           gap: 16,
-          minHeight: 300,
+          flex: 1,
+          minHeight: 640,
         }}
       >
-        <LiveNetworkChart data={chartData} isLive={isLive} />
-        <AttackForecast />
-      </div>
-
-      {/* Bottom Row: Entities and Alerts */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: 16,
-          minHeight: 350,
-        }}
-      >
-        <NetworkEntities
-          entities={entities}
-          sessionLabel={runId ? `${runId}${isLive ? '' : ' (stopped)'}` : null}
-          riskFilter={entityRiskFilter}
-          onRiskFilterChange={setEntityRiskFilter}
-          highlighted={highlightEntities}
-        />
-        <RecentAlerts />
-      </div>
-
-      {/* Bottom Area */}
-      <div style={{ paddingBottom: 16 }}>
-        <LatestReports />
+        {/* Left: forecast at its natural height, reports fill the rest · Right: risk entities full height */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0, minHeight: 0 }}>
+          <div style={{ flexShrink: 0 }}>
+            <AttackForecast />
+          </div>
+          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            <LatestReports />
+          </div>
+        </div>
+        <div style={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ flexShrink: 0 }}>
+            <ThreatBreakdown
+              tactics={tactics}
+              alertStats={stats}
+              onTacticClick={t => navigate(`/live-monitoring?focus=${encodeURIComponent(t.topActivityId)}`)}
+              onSeverityClick={sev => navigate(`/alerts?severity=${sev}`)}
+              onAllAlertsClick={() => navigate('/alerts?severity=ALL')}
+            />
+          </div>
+          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <NetworkEntities
+            entities={entities}
+            sessionLabel={runId ? `${runId}${isLive ? '' : ' (stopped)'}` : null}
+            riskFilter={entityRiskFilter}
+            onRiskFilterChange={setEntityRiskFilter}
+            highlighted={highlightEntities}
+          />
+          </div>
+        </div>
       </div>
 
       {/* Footer */}

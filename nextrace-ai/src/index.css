@@ -257,6 +257,18 @@ body {
   padding-bottom: 96px; /* Provide extra space at the bottom for the floating chat button */
 }
 
+/* Pages that fit the viewport: no page scroll, panels scroll inside themselves */
+.app-content:has(> .page-fit) {
+  overflow: hidden;
+  padding-bottom: 20px;
+}
+.page-fit {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 /* ═══ Typography Utilities ═══ */
 .text-gradient {
   color: var(--primary);
@@ -454,12 +466,6 @@ body {
   animation: live-sweep 3.5s linear infinite;
 }
 
-/* ═══ Value changed (temporal state updates) ═══ */
-@keyframes value-up   { from { background: rgba(239, 68, 68, 0.16); } to { background: var(--bg-workspace); } }
-@keyframes value-down { from { background: rgba(16, 185, 129, 0.16); } to { background: var(--bg-workspace); } }
-.value-up   { animation: value-up 1.2s ease-out; }
-.value-down { animation: value-down 1.2s ease-out; }
-
 /* ═══ Guided tour ═══ */
 .tour-spotlight {
   position: fixed; z-index: 2000; border-radius: 10px; pointer-events: none;
@@ -473,6 +479,6 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .live-dot::after, .live-sweep, .focus-flash, .value-up, .value-down { animation: none !important; }
+  .live-dot::after, .live-sweep, .focus-flash { animation: none !important; }
   .tour-spotlight { transition: none; }
 }

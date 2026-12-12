@@ -22,8 +22,8 @@ router = APIRouter(prefix="/historical", tags=["Historical Analysis"])
 # Keyed by job_id. Never shares state with live_session.py.
 _JOBS: dict[str, dict[str, Any]] = {}
 
-_ALLOWED_EXTENSIONS = {".pcap", ".pcapng", ".cap", ".gz", ".dmp"}
-_MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 MB guard
+_ALLOWED_EXTENSIONS = {".pcap", ".pcapng", ".cap", ".gz", ".dmp", ".zip"}
+_MAX_FILE_SIZE = 300 * 1024 * 1024  # 300 MB guard (zip archives are streamed, never extracted)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

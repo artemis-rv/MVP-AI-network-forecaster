@@ -48,16 +48,27 @@ def _build_evidence_summary(result: dict[str, Any]) -> dict[str, Any]:
             f"Protocol activity observed: {p['protocol']} ({p['count']} packets)."
         )
 
-    # Top source/destination relationships
-    sus_pairs = [
-        (r.get("src_ip"), r.get("dst_ip"))
-        for r in entities if r.get("is_suspicious")
-    ]
-    if sus_pairs:
-        for src, dst in sus_pairs[:3]:
-            network_evidence.append(
-                f"Suspicious communication pair observed: {src} → {dst}."
+    # Top source/destination relationships (deduplicated)
+    seen_pairs = set()
+    for r in entities:
+        if r.get("is_suspicious"):
+            src, dst = r.get("src_ip"), r.get("dst_ip")
+            if not src or not dst:
+                continue
+            pair_key = tuple(sorted([src, dst]))
+            if pair_key in seen_pairs:
+                continue
+            seen_pairs.add(pair_key)
+            has_reverse = any(
+                other.get("src_ip") == dst and other.get("dst_ip") == src and other.get("is_suspicious")
+                for other in entities
             )
+            if has_reverse:
+                network_evidence.append(f"Suspicious host conversation: {src} ⇄ {dst}.")
+            else:
+                network_evidence.append(f"Suspicious host connection: {src} → {dst}.")
+            if len(seen_pairs) >= 3:
+                break
 
     # Top ports
     auth_ports = {22, 3389, 23, 21, 1433, 3306, 5432}
@@ -84,13 +95,6 @@ def _build_evidence_summary(result: dict[str, Any]) -> dict[str, Any]:
             w for w in windows if w.get("suspicious_ratio", 0) > 0.1
         ]
         peak_win = max(windows, key=lambda w: w.get("suspicious_ratio", 0))
-        first_win_ts = min(
-            (w.get("window_start", float("inf")) for w in windows
-             if any(e["timestamp"] >= w.get("window_start", 0)
-                    and e["timestamp"] < w.get("window_end", 0)
-                    for e in events)),
-            default=None,
-        ) if events else None
 
         if events and t_start is not None:
             first_event_ts = min((e["timestamp"] for e in events), default=t_start)
@@ -99,10 +103,11 @@ def _build_evidence_summary(result: dict[str, Any]) -> dict[str, Any]:
                 f"T+{max(0.0, first_event_ts - t_start):.1f}s into capture."
             )
 
-        temporal_evidence.append(
-            f"Peak suspicious activity window: window #{peak_win['window_index']} "
-            f"(suspicious ratio: {peak_win.get('suspicious_ratio', 0):.0%})."
-        )
+        if peak_win.get("suspicious_ratio", 0) > 0:
+            temporal_evidence.append(
+                f"Peak suspicious activity: window #{peak_win['window_index']} "
+                f"({peak_win.get('suspicious_ratio', 0):.0%} suspicious ratio)."
+            )
 
         if len(sus_windows) > 1:
             temporal_evidence.append(
@@ -141,13 +146,34 @@ def _build_evidence_summary(result: dict[str, Any]) -> dict[str, Any]:
             f"({top_dst['count']} packets observed)."
         )
 
-    sus_pairs_detail = [r for r in entities if r.get("is_suspicious")]
-    for rel in sus_pairs_detail[:3]:
-        entity_evidence.append(
-            f"Suspicious pair: {rel.get('src_ip')} → {rel.get('dst_ip')}: "
-            f"{rel.get('packet_count')} packets, {rel.get('byte_count', 0):,} bytes, "
-            f"protocols: {', '.join(rel.get('protocols', []))}."
-        )
+    seen_ent_pairs = set()
+    for rel in entities:
+        if rel.get("is_suspicious"):
+            src = rel.get("src_ip", "")
+            dst = rel.get("dst_ip", "")
+            pair_key = tuple(sorted([src, dst]))
+            if pair_key in seen_ent_pairs:
+                continue
+            seen_ent_pairs.add(pair_key)
+            reverse_rel = next(
+                (other for other in entities if other.get("src_ip") == dst and other.get("dst_ip") == src and other.get("is_suspicious")),
+                None
+            )
+            if reverse_rel:
+                total_pkts = rel.get("packet_count", 0) + reverse_rel.get("packet_count", 0)
+                total_bytes = rel.get("byte_count", 0) + reverse_rel.get("byte_count", 0)
+                all_protos = list(dict.fromkeys(rel.get("protocols", []) + reverse_rel.get("protocols", [])))
+                entity_evidence.append(
+                    f"Suspicious pair {src} ⇄ {dst}: {total_pkts:,} packets, "
+                    f"{total_bytes:,} bytes, protocols: {', '.join(all_protos)}."
+                )
+            else:
+                entity_evidence.append(
+                    f"Suspicious pair {src} → {dst}: {rel.get('packet_count', 0):,} packets, "
+                    f"{rel.get('byte_count', 0):,} bytes, protocols: {', '.join(rel.get('protocols', []))}."
+                )
+            if len(seen_ent_pairs) >= 3:
+                break
 
     return {
         "network_evidence": network_evidence,

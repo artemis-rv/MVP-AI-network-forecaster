@@ -144,7 +144,51 @@ export interface HistoricalResult {
 export interface HistoricalJobResult {
   job_id: string;
   filename: string;
+  file_size?: number;
   is_demo: boolean;
+  sha256?: string | null;
+  upload_timestamp?: number | null;
+  processing_start?: number | null;
+  completed_at?: number | null;
   status: HistoricalJobStatus;
   result: HistoricalResult;
+}
+
+/** VERIFIED = real upload hashed on receipt · SIMULATED = demo capture · UNAVAILABLE = no hash */
+export type IntegrityStatus = 'VERIFIED' | 'SIMULATED' | 'UNAVAILABLE';
+
+/** Evidence integrity / chain-of-custody metadata for an analysed capture. */
+export interface EvidenceIntegrity {
+  status: IntegrityStatus;
+  is_demo: boolean;
+  sha256: string | null;
+  filename: string;
+  file_size: number;
+  job_id: string;
+  upload_timestamp: number | null;
+  processing_start: number | null;
+  processing_completed: number | null;
+  packet_count: number;
+  flow_count: number;
+  analysis_status: string;
+}
+
+/** Builds integrity metadata from the result envelope (same rules the backend used). */
+export function integrityFromEnvelope(env: HistoricalJobResult): EvidenceIntegrity {
+  const sha = env.sha256 ?? null;
+  const simulated = env.is_demo || (sha?.startsWith('SIMULATED') ?? false);
+  return {
+    status: !sha ? (env.is_demo ? 'SIMULATED' : 'UNAVAILABLE') : simulated ? 'SIMULATED' : 'VERIFIED',
+    is_demo: env.is_demo,
+    sha256: sha,
+    filename: env.filename,
+    file_size: env.file_size ?? 0,
+    job_id: env.job_id,
+    upload_timestamp: env.upload_timestamp ?? null,
+    processing_start: env.processing_start ?? null,
+    processing_completed: env.completed_at ?? null,
+    packet_count: env.result.packet_count,
+    flow_count: env.result.flow_count,
+    analysis_status: env.status,
+  };
 }

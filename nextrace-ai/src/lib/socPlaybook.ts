@@ -43,6 +43,7 @@ const SOURCE_IS_VICTIM: Partial<Record<ActivityCategory, string>> = {
   suspicious_dns: 'Likely infected — beaconing over DNS',
   data_transfer: 'Data leaving this host',
   c2_channel: 'Possible backdoor on this host',
+  tool_download: 'Infected — downloaded an attacker tool',
   lateral_movement: 'Likely compromised — originating lateral movement',
 };
 
@@ -50,6 +51,8 @@ const TARGET_IMPACT: Record<ActivityCategory, string> = {
   icmp_recon: 'Being discovered by host sweep',
   port_scan: 'Services being mapped',
   auth_probe: 'Credential attack on login service',
+  auth_success: 'Taken over — attacker logged in interactively',
+  tool_download: 'Downloaded an attacker tool — treat as infected',
   lateral_movement: 'Remote admin access attempted',
   suspicious_dns: '',
   data_transfer: 'Receiving staged data',
@@ -161,7 +164,14 @@ export function explainActivity(a: GroupedActivity): string {
         : `${src} moved ${size} to ${dst}${inDur}. Attackers often gather data in one place like this before taking it out.`;
     }
     case 'c2_channel':
-      return `${src} talked to ${dst} on unusual port(s) ${a.ports.slice(0, 4).join(', ')}. Backdoors and remote-control malware often use ports like these.`;
+      return a.label === 'C2 Beaconing'
+        ? `${src} keeps contacting ${dst} outside the network at a steady interval. Malware "checks in" like this with its control server to receive commands.`
+        : `${src} talked to ${dst} on unusual port(s) ${a.ports.slice(0, 4).join(', ')}. Backdoors and remote-control malware often use ports like these.`;
+    case 'auth_success':
+      return `After the password guessing, ${src} stayed connected to ${dst} in one long ${services(a)} session${inDur}. ` +
+        `That means a login worked: the attacker is now working on ${dst} as if sitting at its keyboard.`;
+    case 'tool_download':
+      return `${src} downloaded a program from ${dst}, a machine outside the network. Attackers bring in their own tools like this right after they get in.`;
     case 'traffic_flood':
       return `${src} is sending traffic to ${dst} at a very high rate, which can slow down or knock the service offline.`;
     default:
@@ -215,6 +225,19 @@ export function recommendedActionsFor(a: GroupedActivity): RecommendedAction[] {
         act('Immediate', `Check the login logs on ${dst} for a successful login from ${src} after ${clock(a.firstSeen)}.`, 'The encrypted traffic cannot show whether an attempt succeeded.', a),
         act('Next', `Enforce key-based login or MFA and an account-lockout policy on ${services(a)}.`, 'This stops password guessing from working.', a),
         act('Follow-up', 'If any login succeeded, reset the credentials involved and review what that session did.', 'A successful login would mean the attacker has initial access.', a),
+      ];
+    case 'auth_success':
+      return [
+        act('Immediate', `Disconnect the ${services(a)} session from ${src} and block ${src} at the firewall.`, `${volume(a, 'session packets')} from ${src} to ${dst} (${a.id}).`, a),
+        act('Immediate', `Reset the password of the account used to log in to ${dst} and any account with the same password.`, 'The brute force found a working password.', a),
+        act('Next', `Review what the session did on ${dst} (Windows events 4624 type 10, 4688, new services or scheduled tasks).`, 'An interactive attacker usually installs tools and creates persistence.', a),
+        act('Follow-up', `Stop exposing ${services(a)} directly to the internet; put it behind a VPN with MFA.`, 'Internet-facing RDP is how this attack got in.', a),
+      ];
+    case 'tool_download':
+      return [
+        act('Immediate', `Isolate ${src} and block ${dst} at the firewall and proxy.`, `${src} fetched an executable from ${dst} (${a.id}).`, a),
+        act('Immediate', `Find and quarantine the downloaded file on ${src}; collect its hash for threat-intel lookups.`, 'The file is most likely the attacker\'s malware.', a),
+        act('Next', `Search proxy and endpoint logs for any other host that contacted ${dst}.`, 'The same tool is often pushed to several machines.', a),
       ];
     case 'lateral_movement':
       return [
@@ -322,6 +345,8 @@ const ATTEMPT_NOUN: Record<ActivityCategory, string> = {
   icmp_recon: 'ping probes',
   port_scan: 'port probes',
   auth_probe: 'login attempts',
+  auth_success: 'session packets',
+  tool_download: 'download packets',
   lateral_movement: 'remote-admin connections',
   suspicious_dns: 'DNS lookups',
   data_transfer: 'transfer packets',

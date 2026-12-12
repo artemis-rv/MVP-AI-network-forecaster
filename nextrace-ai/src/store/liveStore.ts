@@ -10,6 +10,25 @@ import { raiseActivityAlerts, syncActivityAlerts, resetActivityAlertSync } from 
 
 const MAX_EVENTS  = 200;   // max events kept in the all-events buffer
 const MAX_TEMPORAL = 60;   // max temporal states kept in history
+const HOST_EVENTS = 150;   // packets kept per host, so a host's stream survives other traffic and a stop
+const MAX_HOSTS = 30;      // hosts with a packet buffer (least recently active dropped first)
+
+/** Newest-first per-host buffers: each packet is filed under its source and destination. */
+function fileByHost(prev: Record<string, PacketEvent[]>, events: PacketEvent[]): Record<string, PacketEvent[]> {
+  const next = { ...prev };
+  for (let i = events.length - 1; i >= 0; i--) {          // oldest first so the newest ends on top
+    const e = events[i];
+    for (const ip of new Set([e.src_ip, e.dst_ip])) {
+      if (!ip) continue;
+      const list = next[ip] ?? [];
+      delete next[ip];                                       // re-insert → key order tracks recency
+      next[ip] = [e, ...list].slice(0, HOST_EVENTS);
+    }
+  }
+  const keys = Object.keys(next);
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_HOSTS))) delete next[k];
+  return next;
+}
 
 // sessionStorage writes serialise the whole store; during a live run the store changes ~10×/s, so writes
 // are coalesced to at most one per second (and flushed when the page is hidden) to keep the UI responsive.
@@ -44,15 +63,22 @@ if (typeof window !== 'undefined') window.addEventListener('pagehide', flushPers
 // ─── IP role helpers ──────────────────────────────────────────────────────────
 // Role only (workstation / server / external). Whether a node is *suspicious* is decided by
 // observed behaviour — being the source of a significant grouped activity — never by its address.
-function classifyIp(ip: string): Exclude<LiveNode['type'], 'suspicious'> {
+// A recorded-incident replay supplies the real role of each host (e.g. "Domain controller / file server").
+type HostRoles = Record<string, string> | undefined;
+
+function classifyIp(ip: string, roles?: HostRoles): Exclude<LiveNode['type'], 'suspicious'> {
   if (!/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)) return 'external';
+  const role = roles?.[ip];
+  if (role) return /server|controller/i.test(role) ? 'server' : 'internal';
   const last = parseInt(ip.split('.')[3] ?? '0');
   if (last >= 100) return 'server';
   return 'internal';
 }
 
-function ipToLabel(ip: string): string {
-  return { internal: 'Workstation', server: 'Server', external: 'External' }[classifyIp(ip)];
+function ipToLabel(ip: string, roles?: HostRoles): string {
+  const role = roles?.[ip];
+  if (role) return role.split(' (')[0];
+  return { internal: 'Workstation', server: 'Server', external: 'External' }[classifyIp(ip, roles)];
 }
 
 /** Statistical summary of all traffic in the session (normal traffic is summarised, not listed). */
@@ -85,6 +111,8 @@ interface LiveStore {
   // Events (rolling buffers)
   allEvents: PacketEvent[];
   displayEvents: PacketEvent[];
+  /** Recent packets per host IP (newest first); kept after the session stops. */
+  hostEvents: Record<string, PacketEvent[]>;
   isPaused: boolean;
 
   // Temporal data
@@ -103,7 +131,6 @@ interface LiveStore {
   runStartedAt: number | null;
 
   // Search Filter
-  searchQuery: string;
 
   // Session config (UI-controlled, sent on start)
   windowSeconds: WindowSecs;
@@ -119,7 +146,6 @@ interface LiveStore {
   setPaused: (p: boolean) => void;
   clearEvents: () => void;
   resetEntities: () => void;
-  setSearchQuery: (q: string) => void;
   setWindowSeconds: (w: WindowSecs) => void;
   setMode: (m: DemoMode) => void;
   updateEntities: (event: PacketEvent) => void;
@@ -137,6 +163,7 @@ export const useLiveStore = create<LiveStore>()(
 
       allEvents: [],
       displayEvents: [],
+      hostEvents: {},
       isPaused: false,
 
       temporalHistory: [],
@@ -150,7 +177,6 @@ export const useLiveStore = create<LiveStore>()(
       runId: null,
       runStartedAt: null,
 
-      searchQuery: '',
 
       windowSeconds: 15,
       mode: 'benign',
@@ -162,12 +188,12 @@ export const useLiveStore = create<LiveStore>()(
       setPaused: (p) => {
         set({ isPaused: p });
         // On resume: sync display buffer with latest all-events
-        if (!p) set((state) => ({ displayEvents: [...state.allEvents] }));
+        if (!p) set((state) => ({ displayEvents: state.allEvents.length ? [...state.allEvents] : state.displayEvents }));
       },
 
       clearEvents: () => {
         set({
-          allEvents: [], displayEvents: [], liveNodes: [], liveEdges: [], temporalHistory: [], currentTemporal: null,
+          allEvents: [], displayEvents: [], hostEvents: {}, liveNodes: [], liveEdges: [], temporalHistory: [], currentTemporal: null,
           activities: [], trafficSummary: EMPTY_SUMMARY,
         });
         resetActivityAlertSync();
@@ -221,24 +247,27 @@ export const useLiveStore = create<LiveStore>()(
           const nodesMap = new Map(state.liveNodes.map((n) => [n.id, n]));
           const edgesMap = new Map(state.liveEdges.map((e) => [`${e.from}->${e.to}`, e]));
 
-          const ensureNode = (ip: string) => {
+          const roles = state.session?.replay?.hosts;
+          // External hosts join the graph only through suspicious traffic (attacker, C2) — not every CDN peer.
+          const ensureNode = (ip: string, allowExternal: boolean) => {
             if (!nodesMap.has(ip)) {
-              const type = classifyIp(ip);
-              if (type === 'external') return;
-              
-              const count = Array.from(nodesMap.values()).filter(n => classifyIp(n.ip) === type).length;
-              const x = { internal: 350, server: 580 }[type];
+              const type = classifyIp(ip, roles);
+              if (type === 'external' && !allowExternal) return;
+
+              const count = Array.from(nodesMap.values()).filter(n => classifyIp(n.ip, roles) === type).length;
+              const x = { internal: 350, server: 580, external: 810 }[type];
               const y = 80 + (count * 70);
-              
+
               nodesMap.set(ip, {
-                id: ip, ip, label: ipToLabel(ip), type, x, y,
+                id: ip, ip, label: ipToLabel(ip, roles), type, x, y,
               });
             }
           };
 
           for (const ev of events) {
-            ensureNode(ev.src_ip);
-            ensureNode(ev.dst_ip);
+            const susp = ev.classification === 'suspicious';
+            ensureNode(ev.src_ip, susp);
+            ensureNode(ev.dst_ip, susp);
 
             const key = `${ev.src_ip}->${ev.dst_ip}`;
             if (nodesMap.has(ev.src_ip) && nodesMap.has(ev.dst_ip)) {
@@ -258,9 +287,9 @@ export const useLiveStore = create<LiveStore>()(
 
           // Behaviour-derived risk marking: only hosts that originated a significant activity
           const liveNodes = Array.from(nodesMap.values()).map(n => {
-            const type: LiveNode['type'] = actorIps.has(n.ip) ? 'suspicious' : classifyIp(n.ip);
+            const type: LiveNode['type'] = actorIps.has(n.ip) ? 'suspicious' : classifyIp(n.ip, roles);
             if (n.type === type) return n;
-            return { ...n, type, label: type === 'suspicious' ? `${ipToLabel(n.ip)} (suspicious)` : ipToLabel(n.ip) };
+            return { ...n, type, label: type === 'suspicious' ? `${ipToLabel(n.ip, roles)} (suspicious)` : ipToLabel(n.ip, roles) };
           });
           const liveEdges = Array.from(edgesMap.values()).slice(-50);
 
@@ -285,7 +314,9 @@ export const useLiveStore = create<LiveStore>()(
             bytes, protocols, firstTs, lastTs,
           };
 
-          return { allEvents, displayEvents, liveNodes, liveEdges, activities: grouped.activities, trafficSummary };
+          const hostEvents = fileByHost(state.hostEvents, taggedEvents);
+
+          return { allEvents, displayEvents, hostEvents, liveNodes, liveEdges, activities: grouped.activities, trafficSummary };
         });
 
         // Grouped activity → alert (+ popup + notification); growth only updates the existing alert.
@@ -314,7 +345,6 @@ export const useLiveStore = create<LiveStore>()(
         get().addEventsBatched([event]);
       },
 
-      setSearchQuery: (q) => set({ searchQuery: q }),
       setWindowSeconds: (w) => set({ windowSeconds: w }),
       setMode: (m) => set({ mode: m }),
     }),
@@ -322,8 +352,9 @@ export const useLiveStore = create<LiveStore>()(
       name: 'live-storage',
       storage: createJSONStorage(() => debouncedSessionStorage),
       // Connection flags describe this page instance only; persisting them made a reload skip reconnecting.
-      // Raw packet buffers refill within a second of reconnecting, so they are not written to storage.
-      partialize: ({ wsConnected: _ws, backendAvailable: _be, allEvents: _all, displayEvents: _disp, ...rest }) => rest,
+      // The display stream (200 packets) and the small per-host buffers are kept so the packet stream is
+      // still there after a stop or reload; allEvents duplicates displayEvents and is not written.
+      partialize: ({ wsConnected: _ws, backendAvailable: _be, allEvents: _all, ...rest }) => rest,
     }
   )
 );

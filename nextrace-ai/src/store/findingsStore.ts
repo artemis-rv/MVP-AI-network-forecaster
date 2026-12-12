@@ -1,7 +1,7 @@
 // NEXTRACE AI — Findings / Report Store (Step 8)
 // No cross-store imports. Manages report and findings state independently.
 // Holds both backend-stored reports and reports built in the browser by lib/reportBuilder
-// (live session / historical / forensic); both render through the same ReportPage and exporters.
+// (live session / historical); both render through the same ReportPage and exporters.
 
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';

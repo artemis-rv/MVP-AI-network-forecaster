@@ -1,18 +1,13 @@
 import { ReactNode, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { TrendingUp, TrendingDown, Minus } from 'lucide-react';
-import { SparklineChart } from '@/components/ui/SparklineChart';
 import { KpiHoverDetails } from '@/data/mockData';
 
 interface KpiCardProps {
   label: string;
   value: number | string;
-  change?: string | null;
-  changeType: 'up' | 'down' | 'neutral';
   comparison: string;
   color: 'critical' | 'warning' | 'primary' | 'secondary' | 'live';
   icon: ReactNode;
-  sparkline?: number[];
   delay?: number;
   hoverDetails?: KpiHoverDetails;
   popoverAlign?: 'left' | 'right';
@@ -30,12 +25,9 @@ const colorMap = {
 export function KpiCard({
   label,
   value,
-  change,
-  changeType,
   comparison,
   color,
   icon,
-  sparkline,
   delay = 0,
   hoverDetails,
   onClick,
@@ -50,15 +42,8 @@ export function KpiCard({
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const c = colorMap[color];
+  const textValue = typeof value === 'string' && value.length > 6;
   const isTooltipActive = timelineHovered || focused;
-
-  const ChangeIcon =
-    changeType === 'up' ? TrendingUp :
-    changeType === 'down' ? TrendingDown :
-    Minus;
-
-  // Display badge text
-  const displayChange = change || 'Active';
 
   // Sync current value with first item of hover details if labels match
   const effectiveHoverDetails = hoverDetails ? {
@@ -152,7 +137,7 @@ export function KpiCard({
         position: 'relative',
         background: 'var(--bg-card)',
         borderRadius: 'var(--radius-lg)',
-        padding: '20px',
+        padding: '14px 16px',
         border: cardHovered ? `1px solid ${c.icon}` : '1px solid var(--border-default)',
         boxShadow: cardHovered ? 'var(--shadow-card-hover)' : 'var(--shadow-sm)',
         transition: 'border-color var(--transition-base), box-shadow var(--transition-base), transform var(--transition-base)',
@@ -160,8 +145,9 @@ export function KpiCard({
         cursor: onClick ? 'pointer' : 'default',
         animationDelay: `${delay}ms`,
         display: 'flex',
-        flexDirection: 'column',
+        alignItems: 'center',
         gap: 14,
+        minWidth: 0,
         outline: focused ? `2px solid ${c.icon}` : 'none',
         outlineOffset: '2px',
       }}
@@ -182,89 +168,44 @@ export function KpiCard({
       }}
       onClick={onClick}
     >
-      {/* Top row: icon + trend indicator badge */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div
-          style={{
-            width: 44,
-            height: 44,
-            borderRadius: 12,
-            background: c.bg,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: c.icon,
-          }}
-        >
-          {icon}
-        </div>
-
-        {/* Trend Indicator Badge Point */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 4,
-            padding: '3px 9px',
-            borderRadius: 999,
-            background:
-              changeType === 'up' ? 'rgba(239,68,68,0.08)' :
-              changeType === 'down' ? 'rgba(16,185,129,0.08)' :
-              'rgba(148,163,184,0.12)',
-            fontSize: 11,
-            fontWeight: 700,
-            color:
-              changeType === 'up' ? 'var(--color-critical)' :
-              changeType === 'down' ? 'var(--color-live)' :
-              'var(--text-secondary)',
-          }}
-        >
-          {change && <ChangeIcon size={11} />}
-          {displayChange}
-        </div>
+      {/* Icon · label / big value / caption — the value is never repeated in the caption */}
+      <div
+        style={{
+          width: 40, height: 40, flexShrink: 0, borderRadius: 10, background: c.bg,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', color: c.icon,
+        }}
+      >
+        {icon}
       </div>
-
-      {/* Value + Label */}
-      <div>
+      <div ref={timelineRef} style={{ flex: 1, minWidth: 0 }}
+        onMouseEnter={handleTimelineMouseEnter}
+        onMouseMove={handleTimelineMouseMove}
+        onMouseLeave={handleTimelineMouseLeave}
+      >
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {label}
+        </div>
         <div
           style={{
-            fontSize: 32,
+            fontSize: textValue ? 17 : 28,
             fontWeight: 800,
-            color: 'var(--text-primary)',
-            lineHeight: 1,
-            letterSpacing: '-1px',
+            color: textValue ? c.text : 'var(--text-primary)',
+            lineHeight: 1.15,
+            letterSpacing: textValue ? '-0.3px' : '-1px',
+            margin: '3px 0 2px',
+            // Numbers stay on one line; names (a tactic) may wrap to two lines rather than be cut off
+            ...(textValue
+              ? { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' as const, overflow: 'hidden' }
+              : { whiteSpace: 'nowrap' as const, overflow: 'hidden', textOverflow: 'ellipsis' }),
           }}
+          title={String(value)}
         >
           {value}
         </div>
-        <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', marginTop: 4 }}>
-          {label}
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
+        <div style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={comparison}>
           {comparison}
         </div>
       </div>
-
-      {/* Sparkline Timeline Container — Popover activates strictly when hovering on this area */}
-      {sparkline && (
-        <div
-          ref={timelineRef}
-          style={{
-            height: 36,
-            borderRadius: 6,
-            padding: '2px 4px',
-            margin: '-2px -4px',
-            transition: 'background 0.15s ease',
-            background: timelineHovered ? 'rgba(255,255,255,0.04)' : 'transparent',
-            cursor: 'crosshair',
-          }}
-          onMouseEnter={handleTimelineMouseEnter}
-          onMouseMove={handleTimelineMouseMove}
-          onMouseLeave={handleTimelineMouseLeave}
-        >
-          <SparklineChart data={sparkline} color={c.icon} />
-        </div>
-      )}
 
       {/* Dynamic Cursor-Following Tooltip Rendered Via Portal */}
       {isTooltipActive && effectiveHoverDetails && coords && createPortal(

@@ -1,7 +1,7 @@
 // NEXTRACE AI — Report Preview Page (Step 8)
 // Route: /reports/:reportId
 // Renders findings summary, section cards, and export controls.
-// Completely isolated from live, historical, forensic, and simulation pages.
+// Completely isolated from live, historical, and simulation pages.
 
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -37,7 +37,7 @@ function safeFilename(s: string): string {
 // ── Export helpers ─────────────────────────────────────────────────────────────
 
 const TYPE_LABEL: Record<Report['report_type'], string> = {
-  historical: 'Historical Forensic',
+  historical: 'Historical',
   simulation: 'Simulation',
   live:       'Live Session',
 };

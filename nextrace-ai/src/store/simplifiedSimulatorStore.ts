@@ -360,6 +360,7 @@ function computeCandidates(
   return candidates;
 }
 
+//greedy algorithm
 function computeProjectedPlan(
   k: number,
   initialCompromised: Set<string>,
@@ -588,7 +589,7 @@ export const useSimplifiedSimulatorStore = create<SimplifiedSimulatorStore>((set
       const { snapshotNodes, snapshotEdges, k } = get();
       const defaultCompromised = new Set<string>();
       let latestVictim: string | null = null;
-      
+
       snapshotEdges.forEach(e => {
         if (e.isObservedAttack) {
           defaultCompromised.add(e.source);

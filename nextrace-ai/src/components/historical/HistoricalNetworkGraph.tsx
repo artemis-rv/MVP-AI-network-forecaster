@@ -4,13 +4,14 @@
 import { useCallback, useMemo, useEffect, useState } from 'react';
 import {
   ReactFlow, Background, Controls, MiniMap,
-  useNodesState, useEdgesState, addEdge,
-  type Node, type Edge, type Connection,
+  useNodesState, useEdgesState,
+  type Node, type Edge,
   Position, Handle,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import type { EntityRelationship } from '@/types/historical';
-import { ShieldAlert, Globe, Server, ArrowRightLeft, X } from 'lucide-react';
+import { ShieldAlert, Globe, Server, Target, X } from 'lucide-react';
+import { ROLE_STYLE } from '@/components/prediction/attackRoles';
 
 // ── Node data interface ───────────────────────────────────────────────────────
 
@@ -34,54 +35,74 @@ function formatBytes(b: number): string {
   return `${b} B`;
 }
 
+// ── Colour scheme (shared with the live entity graph) ────────────────────────
+// Same palette as LiveEntityGraph2D: suspicious = red, internal/server = blue, external = violet;
+// the victim role is tinted with ROLE_STYLE.victim on top of the host's own kind.
+
+type HostKind = 'suspicious' | 'internal' | 'external';
+
+const NODE_COLORS: Record<HostKind, { bg: string; border: string; shadow: string }> = {
+  suspicious: { bg: '#fee2e2', border: '#ef4444', shadow: 'rgba(239,68,68,0.3)' },
+  internal:   { bg: '#eff6ff', border: '#3b82f6', shadow: 'rgba(59,130,246,0.2)' },
+  external:   { bg: '#f5f3ff', border: '#8b5cf6', shadow: 'rgba(139,92,246,0.2)' },
+};
+
+const SUSPICIOUS_EDGE = '#ef4444';
+const NORMAL_EDGE = 'var(--border-default)';
+const SELECTED_BORDER = '#6366f1';
+
+/** RFC1918 private IPv4 ranges: 10/8, 172.16/12, 192.168/16. */
+function isPrivateIp(ip: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(ip);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+function hostKind(d: HistNodeData): HostKind {
+  if (d.isAttacker) return 'suspicious';
+  return isPrivateIp(d.ip) ? 'internal' : 'external';
+}
+
+/** Fill / border / badge for a node: kind colours, with the victim role tint on the border and badge. */
+function nodeStyle(d: HistNodeData) {
+  const kind = hostKind(d);
+  const base = NODE_COLORS[kind];
+  const victim = kind !== 'suspicious' && d.isVictim;
+  return {
+    kind,
+    victim,
+    bg: base.bg,
+    border: victim ? ROLE_STYLE.victim.color : base.border,
+    shadow: victim ? ROLE_STYLE.victim.shadow : base.shadow,
+  };
+}
+
+const KIND_LABEL: Record<HostKind, string> = {
+  suspicious: ROLE_STYLE.suspicious.label,
+  internal: 'Internal',
+  external: 'External',
+};
+
 // ── Custom Node Component ─────────────────────────────────────────────────────
 
 function HistIpNode({ data, selected }: { data: Record<string, unknown>; selected?: boolean }) {
   const d = data as unknown as HistNodeData;
-  
-  const borderColor = d.isAttacker
-    ? '#ef4444' // Red for attacker
-    : d.isVictim
-      ? '#eab308' // Yellow for victim
-      : d.isSrc && d.isDst
-        ? '#8b5cf6'
-        : d.isSrc
-          ? '#6366f1'
-          : '#06b6d4';
-
-  const badgeBg = d.isAttacker
-    ? '#fee2e2'
-    : d.isVictim
-      ? '#fef9c3'
-      : d.isSrc && d.isDst
-        ? '#ede9fe'
-        : d.isSrc
-          ? '#e0e7ff'
-          : '#cffafe';
-
-  const badgeText = d.isAttacker
-    ? '#991b1b'
-    : d.isVictim
-      ? '#854d0e'
-      : d.isSrc && d.isDst
-        ? '#5b21b6'
-        : d.isSrc
-          ? '#3730a3'
-          : '#155e75';
+  const st = nodeStyle(d);
+  const KindIcon = st.kind === 'suspicious' ? ShieldAlert : st.kind === 'internal' ? Server : Globe;
 
   return (
     <div
       style={{
-        background: d.isAttacker ? '#fff5f5' : d.isVictim ? '#fefce8' : 'var(--bg-card)',
-        border: `2px solid ${selected ? '#2563eb' : borderColor}`,
+        background: st.bg,
+        border: `2px solid ${selected ? SELECTED_BORDER : st.border}`,
         borderRadius: 12,
         padding: '10px 14px',
         minWidth: 150,
         boxShadow: selected
-          ? `0 0 0 3px rgba(37,99,235,0.3), 0 4px 14px rgba(0,0,0,0.12)`
-          : d.isAttacker || d.isVictim
-            ? `0 0 14px ${borderColor}35`
-            : '0 2px 10px rgba(0,0,0,0.06)',
+          ? `0 0 0 3px rgba(99,102,241,0.3), 0 4px 14px rgba(0,0,0,0.12)`
+          : `0 0 12px ${st.shadow}`,
         position: 'relative',
         transition: 'all 0.15s ease',
         cursor: 'pointer',
@@ -90,44 +111,21 @@ function HistIpNode({ data, selected }: { data: Record<string, unknown>; selecte
       <Handle
         type="target"
         position={Position.Left}
-        style={{ background: borderColor, border: '2px solid white', width: 9, height: 9 }}
+        style={{ background: st.border, border: '2px solid white', width: 9, height: 9 }}
       />
 
       <div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 4 }}>
-          <span
-            style={{
-              fontSize: 9,
-              fontWeight: 800,
-              textTransform: 'uppercase',
-              letterSpacing: '0.4px',
-              padding: '2px 6px',
-              borderRadius: 6,
-              background: badgeBg,
-              color: badgeText,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 3,
-            }}
-          >
-            {d.isSuspicious ? (
-              <>
-                <ShieldAlert size={10} /> SUSPICIOUS
-              </>
-            ) : d.isSrc && d.isDst ? (
-              <>
-                <ArrowRightLeft size={10} /> BRIDGE / HUB
-              </>
-            ) : d.isSrc ? (
-              <>
-                <Globe size={10} /> SOURCE
-              </>
-            ) : (
-              <>
-                <Server size={10} /> TARGET
-              </>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <span style={badgeStyle(NODE_COLORS[st.kind].border)}>
+              <KindIcon size={10} /> {KIND_LABEL[st.kind]}
+            </span>
+            {st.victim && (
+              <span style={badgeStyle(ROLE_STYLE.victim.color)}>
+                <Target size={10} /> {ROLE_STYLE.victim.label}
+              </span>
             )}
-          </span>
+          </div>
           <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)' }}>
             {d.peerCount} {d.peerCount === 1 ? 'peer' : 'peers'}
           </span>
@@ -145,7 +143,7 @@ function HistIpNode({ data, selected }: { data: Record<string, unknown>; selecte
         {d.protocols && d.protocols.length > 0 && (
           <div style={{ display: 'flex', gap: 3, marginTop: 4, flexWrap: 'wrap' }}>
             {d.protocols.slice(0, 3).map(p => (
-              <span key={p} style={{ fontSize: 8, fontWeight: 700, padding: '1px 4px', borderRadius: 4, background: 'var(--bg-input)', color: 'var(--text-secondary)' }}>
+              <span key={p} style={{ fontSize: 8, fontWeight: 700, padding: '1px 4px', borderRadius: 4, background: 'var(--bg-card)', color: 'var(--text-secondary)' }}>
                 {p}
               </span>
             ))}
@@ -156,10 +154,26 @@ function HistIpNode({ data, selected }: { data: Record<string, unknown>; selecte
       <Handle
         type="source"
         position={Position.Right}
-        style={{ background: borderColor, border: '2px solid white', width: 9, height: 9 }}
+        style={{ background: st.border, border: '2px solid white', width: 9, height: 9 }}
       />
     </div>
   );
+}
+
+function badgeStyle(color: string): React.CSSProperties {
+  return {
+    fontSize: 9,
+    fontWeight: 800,
+    textTransform: 'uppercase',
+    letterSpacing: '0.4px',
+    padding: '2px 6px',
+    borderRadius: 6,
+    background: color,
+    color: '#fff',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 3,
+  };
 }
 
 const NODE_TYPES = { histIpNode: HistIpNode };
@@ -221,12 +235,15 @@ function _layoutNodes(relationships: EntityRelationship[]): Node[] {
   }
 
   const ips = Array.from(ipMeta.entries());
-  const cols: string[][] = [[], [], []]; // 0: src-only, 1: both (bridges/gateways), 2: dst-only
+  const cols: string[][] = [[], [], []]; // 0: sources / attackers, 1: both (pivots), 2: targets / victims
 
   for (const [ip, meta] of ips) {
-    if (meta.isSuspicious || (meta.isSrc && !meta.isDst)) cols[0].push(ip);
-    else if (meta.isSrc && meta.isDst)                    cols[1].push(ip);
-    else                                                  cols[2].push(ip);
+    // Suspicious role wins over raw direction so attackers sit left and victims right.
+    const src = meta.isSuspicious ? meta.isAttacker : meta.isSrc;
+    const dst = meta.isSuspicious ? meta.isVictim : meta.isDst;
+    if (src && !dst)      cols[0].push(ip);
+    else if (src && dst)  cols[1].push(ip);
+    else                  cols[2].push(ip);
   }
 
   // If a column is empty, rebalance
@@ -289,11 +306,11 @@ function _buildEdges(relationships: EntityRelationship[]): Edge[] {
       target:    rel.dst_ip,
       animated:  rel.is_suspicious,
       style:     {
-        stroke:      rel.is_suspicious ? '#ef4444' : '#94a3b8',
+        stroke:      rel.is_suspicious ? SUSPICIOUS_EDGE : NORMAL_EDGE,
         strokeWidth: rel.is_suspicious ? 2.5 : 1.5,
       },
       label:     labelParts.join(' '),
-      labelStyle: { fontSize: 9, fill: rel.is_suspicious ? '#dc2626' : 'var(--text-muted)', fontWeight: 700 },
+      labelStyle: { fontSize: 9, fill: rel.is_suspicious ? SUSPICIOUS_EDGE : 'var(--text-muted)', fontWeight: 700 },
       labelBgStyle: { fill: 'white', opacity: 0.88, rx: 4, ry: 4 },
       data:      { ...rel },
     };
@@ -317,11 +334,6 @@ export function HistoricalNetworkGraph({ relationships }: { relationships: Entit
     setSelectedNode(null);
   }, [relationships, setNodes, setEdges]);
 
-  const onConnect = useCallback(
-    (params: Connection) => setEdges(eds => addEdge(params, eds)),
-    [setEdges],
-  );
-
   const handleNodeClick = useCallback((_: React.MouseEvent, node: Node) => {
     setSelectedNode(node.data as unknown as HistNodeData);
   }, []);
@@ -339,6 +351,7 @@ export function HistoricalNetworkGraph({ relationships }: { relationships: Entit
   }
 
   const suspiciousCount = relationships.filter(r => r.is_suspicious).length;
+  const normalCount = relationships.length - suspiciousCount;
 
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative' }}>
@@ -364,10 +377,12 @@ export function HistoricalNetworkGraph({ relationships }: { relationships: Entit
         <div style={{ fontWeight: 700, fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 2 }}>
           Node Legend
         </div>
-        <LegendDot color="#6366f1" label="Source Host" />
-        <LegendDot color="#06b6d4" label="Target Server" />
-        <LegendDot color="#8b5cf6" label="Bidirectional / Bridge" />
-        <LegendDot color="#ef4444" label={`Suspicious Flow (${suspiciousCount})`} />
+        <LegendDot color={NODE_COLORS.suspicious.border} label={ROLE_STYLE.suspicious.label} />
+        <LegendDot color={NODE_COLORS.internal.border} label="Internal / Server" />
+        <LegendDot color={NODE_COLORS.external.border} label="External" />
+        <LegendDot color={ROLE_STYLE.victim.color} label={ROLE_STYLE.victim.label} />
+        <LegendLine color={SUSPICIOUS_EDGE} label={`Suspicious flow (${suspiciousCount})`} />
+        {normalCount > 0 && <LegendLine color={NORMAL_EDGE} label={`Normal flow (${normalCount})`} />}
       </div>
 
       {/* Selected Node Details Drawer */}
@@ -411,14 +426,23 @@ export function HistoricalNetworkGraph({ relationships }: { relationships: Entit
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11, color: 'var(--text-secondary)' }}>
-            <div><span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>OS:</span> Linux (Ubuntu 22.04)</div>
             <div>
-              <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Role:</span>{' '}
-              {selectedNode.isSuspicious ? 'External Attacker' : selectedNode.isSrc && selectedNode.isDst ? 'Internal Bridge/Gateway' : selectedNode.isSrc ? 'External Source' : 'Internal Target'}
+              <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Address:</span>{' '}
+              {isPrivateIp(selectedNode.ip) ? 'Internal (RFC1918 private)' : 'External (non-private)'}
+            </div>
+            <div>
+              <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Role in capture:</span>{' '}
+              {selectedNode.isAttacker && selectedNode.isVictim
+                ? 'Source and target of suspicious flows'
+                : selectedNode.isAttacker
+                  ? 'Source of suspicious flows'
+                  : selectedNode.isVictim
+                    ? 'Target of suspicious flows (victim)'
+                    : 'No suspicious flows observed'}
             </div>
             {selectedNode.ports && selectedNode.ports.length > 0 && (
               <div>
-                <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Open Ports:</span>{' '}
+                <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Ports seen:</span>{' '}
                 <span style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--primary)' }}>
                   {selectedNode.ports.join(', ')}
                 </span>
@@ -432,18 +456,6 @@ export function HistoricalNetworkGraph({ relationships }: { relationships: Entit
             <div>
               <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Connected Hosts:</span> {selectedNode.peerCount}
             </div>
-            {selectedNode.isSuspicious && (
-              <div style={{ marginTop: 4, padding: 8, background: 'rgba(239, 68, 68, 0.1)', border: '1px solid var(--color-critical)', borderRadius: 6, color: 'var(--color-critical)' }}>
-                <span style={{ fontWeight: 800, fontSize: 10, display: 'block' }}>KNOWN VULNERABILITIES / INTEL</span>
-                CVE-2021-44228 (Log4j), Open Proxy
-              </div>
-            )}
-            {selectedNode.isDst && !selectedNode.isSuspicious && (
-              <div style={{ marginTop: 4, padding: 8, background: 'rgba(245, 158, 11, 0.1)', border: '1px solid var(--color-warning)', borderRadius: 6, color: 'var(--color-warning)' }}>
-                <span style={{ fontWeight: 800, fontSize: 10, display: 'block' }}>KNOWN VULNERABILITIES / INTEL</span>
-                CVE-2019-0708 (BlueKeep) potential exposure
-              </div>
-            )}
           </div>
         </div>
       )}
@@ -453,7 +465,7 @@ export function HistoricalNetworkGraph({ relationships }: { relationships: Entit
         edges={edges}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
-        onConnect={onConnect}
+        nodesConnectable={false}
         onNodeClick={handleNodeClick}
         onPaneClick={handlePaneClick}
         nodeTypes={NODE_TYPES}
@@ -467,11 +479,20 @@ export function HistoricalNetworkGraph({ relationships }: { relationships: Entit
         <MiniMap
           nodeColor={n => {
             const d = n.data as unknown as HistNodeData;
-            return d?.isSuspicious ? '#ef4444' : d?.isSrc ? '#6366f1' : '#06b6d4';
+            return d ? nodeStyle(d).border : NODE_COLORS.internal.border;
           }}
           style={{ background: 'var(--bg-workspace)', border: '1px solid #e2e8f0', borderRadius: 8 }}
         />
       </ReactFlow>
+    </div>
+  );
+}
+
+function LegendLine({ color, label }: { color: string; label: string }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <div style={{ width: 14, height: 0, borderTop: `2px solid ${color}`, flexShrink: 0 }} />
+      <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>{label}</span>
     </div>
   );
 }

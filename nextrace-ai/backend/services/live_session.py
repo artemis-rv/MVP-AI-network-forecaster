@@ -62,6 +62,9 @@ class LiveSession:
         self._forecast_engine: RuleBasedForecastEngine = RuleBasedForecastEngine()
         self._current_forecast: dict = self._default_forecast()
 
+        # Suspicious mode plays a real attack capture when one is installed; None = synthetic generator
+        self._replay = None
+
         # Background tasks
         self._gen_task: Optional[asyncio.Task] = None
         self._window_task: Optional[asyncio.Task] = None
@@ -100,9 +103,16 @@ class LiveSession:
         self.suspicious_count = 0
         self._entity_set = set()
 
-        # Kick off async generator + window timer
+        # Kick off async generator (or the attack capture, for suspicious mode) + window timer
         loop = asyncio.get_event_loop()
-        self._gen_task    = loop.create_task(self._run_generator())
+        from backend.replay.incident import ReplayRun, default_case
+        case_id = default_case() if mode == "suspicious" else None
+        if case_id:
+            self._replay = ReplayRun(case_id)
+            self._gen_task = loop.create_task(self._run_replay())
+        else:
+            self._replay = None
+            self._gen_task = loop.create_task(self._run_generator())
         self._window_task = loop.create_task(self._run_window_timer())
 
     def stop(self) -> None:
@@ -113,6 +123,7 @@ class LiveSession:
             self._window_task.cancel()
         self._gen_task = None
         self._window_task = None
+        self._replay = None
         # Reset counters and entities for clean slate
         self.packet_count = 0
         self.benign_count = 0
@@ -155,6 +166,57 @@ class LiveSession:
 
         except asyncio.CancelledError:
             pass
+
+    async def _run_replay(self) -> None:
+        """Play a recorded capture: events are released on the plan's compressed timeline."""
+        from backend.replay.incident import get_plan
+        run = self._replay
+        try:
+            self._broadcast_status()
+            try:
+                run.plan = await asyncio.to_thread(get_plan, run.case_id)
+            except Exception as exc:
+                run.error = str(exc)
+                self._broadcast_status()
+                return
+            import time as _time
+            run.started_at = _time.monotonic()
+            self._window_start = datetime.now(timezone.utc)
+            self._window_events = []
+            last_status = 0.0
+            last_reached = -1
+            while self.running and self._replay is run:
+                await asyncio.sleep(0.1)
+                for event in run.next_events():
+                    self._window_events.append(event)
+                    self.packet_count += 1
+                    if event["classification"] == "suspicious":
+                        self.suspicious_count += 1
+                    else:
+                        self.benign_count += 1
+                    self._entity_set.add(event["src_ip"])
+                    self._entity_set.add(event["dst_ip"])
+                    self._broadcast({"type": "packet_event", "data": event})
+                reached = sum(1 for f in run.plan["findings"] if f["offset"] <= run.elapsed())
+                if reached != last_reached:
+                    last_reached = reached
+                    self._current_forecast = run.forecast()
+                    self._broadcast({"type": "forecast_update", "data": self._current_forecast})
+                if run.elapsed() - last_status >= 1.0 or run.done:
+                    last_status = run.elapsed()
+                    self._broadcast_status()
+                if run.done:
+                    # Recording finished: hold the final state until the user stops the session.
+                    self._broadcast({"type": "forecast_update", "data": run.forecast()})
+                    break
+        except asyncio.CancelledError:
+            pass
+
+    def _forecast_for(self, state: dict, events: list[dict], provisional: bool = False) -> dict:
+        if self._replay is not None:
+            return self._replay.forecast() if self._replay.plan else self._current_forecast
+        engine = copy.deepcopy(self._forecast_engine) if provisional else self._forecast_engine
+        return engine.predict(state, self.mode, self._observed_target(events))
 
     # ─── Temporal window timer ────────────────────────────────
 
@@ -203,7 +265,7 @@ class LiveSession:
         # activity, see src/lib/activityGrouping.ts) — not per packet or per window here.
 
         try:
-            forecast = self._forecast_engine.predict(state, self.mode, self._observed_target(events_snapshot))
+            forecast = self._forecast_for(state, events_snapshot)
             self._current_forecast = forecast
             self._broadcast({"type": "forecast_update", "data": forecast})
         except Exception:
@@ -219,8 +281,7 @@ class LiveSession:
     def _broadcast_provisional_forecast(self, partial: dict) -> None:
         """Early forecast from the partial first window, computed on a copy so the real sequence is untouched."""
         try:
-            engine = copy.deepcopy(self._forecast_engine)
-            forecast = engine.predict(partial, self.mode, self._observed_target(self._window_events[:]))
+            forecast = dict(self._forecast_for(partial, self._window_events[:], provisional=True))
             forecast["provisional"] = True
             self._current_forecast = forecast
             self._broadcast({"type": "forecast_update", "data": forecast})
@@ -248,6 +309,7 @@ class LiveSession:
             "suspicious_count": self.suspicious_count,
             "window_seconds":  self.window_seconds,
             "active_entities": list(self._entity_set),
+            "replay":          self._replay.status() if self._replay is not None else None,
         }
 
 

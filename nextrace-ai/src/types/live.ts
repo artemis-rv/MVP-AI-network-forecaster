@@ -13,6 +13,10 @@ export interface PacketEvent {
   direction: string;
   classification: 'benign' | 'suspicious';
   payload_info?: string;
+  /** Recorded-incident replay: detector finding this packet belongs to (e.g. "c2_beacon"). */
+  hint?: string;
+  /** Recorded-incident replay: when the packet was originally captured (ISO). */
+  recorded_at?: string;
 }
 
 export interface TemporalState {
@@ -44,13 +48,49 @@ export interface TemporalState {
 export interface SessionStatus {
   session_id: string;
   running: boolean;
-  mode: 'benign' | 'suspicious';
+  mode: DemoMode;
   start_time: string | null;
   packet_count: number;
   benign_count: number;
   suspicious_count: number;
   window_seconds: number;
   active_entities: string[];
+  replay?: ReplayStatus | null;
+}
+
+export interface ReplayFinding {
+  index: number;
+  type: string;
+  stage: string;
+  label: string;
+  severity: string;
+  reason: string;
+  src_ip: string;
+  dst_ip: string;
+  port: number;
+  recorded_ts: number;
+  offset: number;
+}
+
+/** Progress of the attack capture behind the suspicious demo (internal; not shown in the UI). */
+export interface ReplayStatus {
+  case_id: string;
+  title: string;
+  subtitle: string;
+  organisation: string;
+  hosts: Record<string, string>;
+  summary: string;
+  source_url: string;
+  credit: string;
+  state: 'preparing' | 'playing' | 'complete' | 'error';
+  error: string | null;
+  elapsed: number;
+  duration: number | null;
+  speed: number | null;
+  recorded_time: number | null;
+  findings_reached: number;
+  findings_total: number | null;
+  latest_finding: ReplayFinding | null;
 }
 
 export interface WSMessage {

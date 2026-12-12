@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { useForecastStore } from '@/store/forecastStore';
 import { useLiveStore } from '@/store/liveStore';
-import { Target, Clock, BarChart2, AlertTriangle, ArrowRight, Radio } from 'lucide-react';
+import { Target, Clock, BarChart2, AlertTriangle, ArrowRight } from 'lucide-react';
 import type { ForecastResult } from '@/types/forecast';
 import { STAGE_COLORS } from '@/types/forecast';
 
@@ -21,11 +21,9 @@ export function AttackForecast() {
 // ─── Live forecast (from backend engine) ──────────────────────────────────────
 function LiveAttackForecast({ forecast, runId, running }: { forecast: ForecastResult; runId: string; running: boolean }) {
   const navigate = useNavigate();
-  const { currentTemporal } = useLiveStore();
-  const { current_stage, predicted_next_stage, confidence, target, time_window, is_benign, stage_probabilities } = forecast;
+  const { current_stage, predicted_next_stage, confidence, target, time_window, is_benign } = forecast;
   const currentColors = STAGE_COLORS[current_stage] ?? STAGE_COLORS['No Active Session'];
   const nextColors    = STAGE_COLORS[predicted_next_stage] ?? STAGE_COLORS['No Active Session'];
-  const windowLabel = windowEndLabel(currentTemporal?.window_end);
 
   return (
     <div style={containerStyle}>
@@ -37,62 +35,21 @@ function LiveAttackForecast({ forecast, runId, running }: { forecast: ForecastRe
         {running ? <LiveBadge /> : <StoppedBadge />}
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 5, fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.4 }}>
-        <Radio size={11} style={{ flexShrink: 0, marginTop: 2 }} />
-        <span>
-          Based on the latest observed network state of session{' '}
-          <strong style={{ fontFamily: 'var(--font-mono)' }}>{runId}</strong>
-          {windowLabel ? ` (window ending ${windowLabel})` : ''} · rule-based forecast
-        </span>
-      </div>
-
+      {/* Forecast is based on the latest observed network state of the session (window ending …) · rule-based */}
       {/* Current + Next */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <StageChip label="Current Stage" stage={current_stage} colors={currentColors} />
         <StageChip label="Predicted Next" stage={predicted_next_stage} colors={nextColors} isPredicted={!is_benign} />
       </div>
 
-      {/* Stage probability bars */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {stage_probabilities.map((sp) => {
-          const c = STAGE_COLORS[sp.stage] ?? STAGE_COLORS['No Active Session'];
-          const isCur = sp.stage === current_stage;
-          const isPred = sp.stage === predicted_next_stage && !is_benign;
-          return (
-            <div key={sp.stage}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, fontSize: 12 }}>
-                <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>{sp.stage}</span>
-                <span style={{ fontWeight: 700, color: isCur ? c.text : isPred ? c.text : 'var(--text-muted)' }}>
-                  {Math.round(sp.probability * 100)}%
-                </span>
-              </div>
-              <div style={{ height: 6, background: 'var(--bg-input)', borderRadius: 999, overflow: 'hidden' }}>
-                <div style={{
-                  height: '100%', width: `${(sp.probability * 100).toFixed(1)}%`, borderRadius: 999,
-                  background: is_benign
-                    ? 'var(--color-live)'
-                    : isCur
-                    ? `linear-gradient(90deg, ${c.border}, #dc2626)`
-                    : isPred
-                    ? c.border + '80'
-                    : 'var(--border-default)',
-                  transition: 'width 1s ease',
-                }} />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Summary box */}
-      <div style={{ background: is_benign ? 'rgba(16,185,129,0.04)' : 'rgba(239,68,68,0.04)', border: `1px solid ${is_benign ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)'}`, borderRadius: 12, padding: '14px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-        <SumCard icon={<BarChart2 size={13} />} label="Predicted Next" value={`${predicted_next_stage} (${Math.round(confidence * 100)}%)`} critical={!is_benign} />
-        <SumCard icon={<Target size={13} />} label="Likely Target" value={target} />
+      {/* Predicted next stage is already in the chip above, so only target / window / confidence here */}
+      <div style={{ background: is_benign ? 'rgba(16,185,129,0.04)' : 'rgba(239,68,68,0.04)', border: `1px solid ${is_benign ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)'}`, borderRadius: 12, padding: '10px 12px', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10, flexShrink: 0 }}>
+        <SumCard icon={<Target size={13} />} label="Likely Target" value={target} critical={!is_benign} />
         <SumCard icon={<Clock size={13} />} label="Time Window" value={time_window} />
         <SumCard icon={<BarChart2 size={13} />} label="Confidence" value={`${Math.round(confidence * 100)}%`} />
       </div>
 
-      <button onClick={() => navigate(`/attack-prediction?session=${encodeURIComponent(runId)}`)} style={ctaStyle}>
+      <button onClick={() => navigate(`/attack-prediction?session=${encodeURIComponent(runId)}`)} style={{ ...ctaStyle, flexShrink: 0 }}>
         View Attack Prediction <ArrowRight size={14} />
       </button>
     </div>
@@ -124,13 +81,6 @@ function NoForecast() {
       </div>
     </div>
   );
-}
-
-function windowEndLabel(raw: number | string | undefined): string | null {
-  if (raw === undefined || raw === null) return null;
-  const num = Number(raw);
-  const d = Number.isNaN(num) ? new Date(String(raw)) : new Date(num < 1e11 ? num * 1000 : num);
-  return Number.isNaN(d.getTime()) ? null : d.toLocaleTimeString('en-US', { hour12: false });
 }
 
 // ─── Sub-components ────────────────────────────────────────────────────────────
@@ -186,11 +136,13 @@ const ctaStyle: React.CSSProperties = {
 const containerStyle: React.CSSProperties = {
   background: 'var(--bg-card)',
   borderRadius: 'var(--radius-lg)',
-  padding: '20px',
+  padding: '16px 18px',
   border: '1px solid var(--border-default)',
   boxShadow: 'var(--shadow-sm)',
   height: '100%',
+  minHeight: 0,
+  overflowY: 'auto',
   display: 'flex',
   flexDirection: 'column',
-  gap: 16,
+  gap: 12,
 };

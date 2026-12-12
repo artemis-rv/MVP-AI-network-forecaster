@@ -59,7 +59,7 @@ export function NetworkEntities({
       <div id="top-risk-entities" style={{
         background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)', padding: '20px',
         border: highlighted ? '1.5px solid var(--color-critical)' : '1px solid var(--border-default)',
-        boxShadow: 'var(--shadow-sm)', display: 'flex', flexDirection: 'column', height: '100%', maxHeight: 420,
+        boxShadow: 'var(--shadow-sm)', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0,
       }}>
         <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>Top Risk Entities</h3>
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, color: 'var(--text-muted)', padding: '32px 0', textAlign: 'center' }}>
@@ -133,7 +133,7 @@ export function NetworkEntities({
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
-        maxHeight: 420,
+        minHeight: 0,
         transition: 'all 0.3s ease',
       }}
     >
@@ -157,11 +157,7 @@ export function NetworkEntities({
               </span>
             )}
           </div>
-          <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-            {sessionLabel
-              ? `Scored from observed activity · session ${sessionLabel}`
-              : 'Scored from observed activity in the live session'}
-          </p>
+          {/* Entities are scored from observed activity in the live session */}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -229,7 +225,7 @@ export function NetworkEntities({
       </div>
 
       {/* Table */}
-      <div style={{ flex: 1, overflowY: 'auto' }}>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, textAlign: 'left' }}>
           <thead>
             <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}>
@@ -250,7 +246,7 @@ export function NetworkEntities({
                 }}
                 onMouseEnter={(e) => e.currentTarget.style.background = 'var(--bg-workspace)'}
                 onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-                onClick={() => navigate(`/investigation?ip=${encodeURIComponent(node.ip)}&source=entity`)}
+                onClick={() => navigate(`/attack-prediction?ip=${encodeURIComponent(node.ip)}&source=entity`)}
               >
                 <td style={{ padding: '9px 12px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

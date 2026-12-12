@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { useAppStore } from '@/store/appStore';
 import { 
   ShieldCheck, User, Lock, Mail, Eye, EyeOff, 
-  AlertCircle, ArrowRight, ShieldAlert, KeyRound, Sparkles
+  AlertCircle, ArrowRight, ShieldAlert, KeyRound
 } from 'lucide-react';
 
 export function LoginPage() {
-  const { users, loginWithCredentials } = useAppStore();
+  const { loginWithCredentials } = useAppStore();
   const [email, setEmail] = useState('analyst@nextrace.ai');
   const [password, setPassword] = useState('soc123');
   const [showPassword, setShowPassword] = useState(false);
@@ -286,22 +286,7 @@ export function LoginPage() {
           </form>
         </div>
 
-        {/* Footer info */}
-        <div style={{
-          padding: '12px 28px',
-          background: 'var(--bg-workspace)',
-          borderTop: '1px solid var(--border-subtle, #f1f5f9)',
-          textAlign: 'center',
-          fontSize: 11,
-          color: 'var(--text-muted, #64748b)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 6
-        }}>
-          <Sparkles size={12} color="var(--primary, #6366f1)" />
-          <span>Role-Based Access Control • {users.length} authorized platform accounts</span>
-        </div>
+        {/* Footer removed: "Role-Based Access Control • N authorized platform accounts" */}
       </div>
     </div>
   );

@@ -22,7 +22,7 @@ export function ReportsListPage() {
         </div>
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)' }}>Generated Reports</h1>
-          <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>View and download forensic investigations and simulation results.</p>
+          <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>View and download investigations, historical analyses and simulation results.</p>
         </div>
       </div>
 
@@ -44,7 +44,7 @@ export function ReportsListPage() {
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
                     <AlertCircle size={32} color="var(--border-default)" />
                     <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-secondary)' }}>No reports generated</div>
-                    <div style={{ fontSize: 13 }}>Generate a report from Attack Prediction, Historical PCAP Analysis or Forensic Analysis.</div>
+                    <div style={{ fontSize: 13 }}>Generate a report from Attack Prediction or Historical PCAP Analysis.</div>
                   </div>
                 </td>
               </tr>

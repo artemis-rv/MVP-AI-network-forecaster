@@ -21,17 +21,23 @@ function clock(ms: number): string {
 }
 
 export function ActivityList({
-  activities, onSelect, live = false, maxHeight = 320, emptyText, highlight,
+  activities, onSelect, live = false, maxHeight = 320, fill = false, emptyText, highlight,
 }: {
   activities: GroupedActivity[];
   onSelect: (a: GroupedActivity) => void;
   live?: boolean;
   maxHeight?: number;
+  /** Stretch to the parent's remaining height (parent must be a flex column) instead of maxHeight. */
+  fill?: boolean;
   emptyText?: string;
   /** Deep-linked activity: scrolled into view and briefly highlighted. */
   highlight?: { id: string; key: string | number } | null;
 }) {
-  const rows = [...activities].sort((a, b) => b.lastSeen - a.lastSeen);
+  // Live: order by first seen (newest on top) so ongoing activities don't swap places under the cursor
+  // every time their lastSeen ticks; static lists keep most-recent-activity first.
+  const rows = [...activities].sort(live
+    ? (a, b) => b.firstSeen - a.firstSeen || a.id.localeCompare(b.id)
+    : (a, b) => b.lastSeen - a.lastSeen);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -53,7 +59,7 @@ export function ActivityList({
   }
 
   return (
-    <div ref={scrollRef} style={{ maxHeight, overflowY: 'auto', overflowX: 'auto' }}>
+    <div ref={scrollRef} style={fill ? { flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'auto' } : { maxHeight, overflowY: 'auto', overflowX: 'auto' }}>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
         <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
           <tr style={{ background: 'var(--bg-workspace)' }}>

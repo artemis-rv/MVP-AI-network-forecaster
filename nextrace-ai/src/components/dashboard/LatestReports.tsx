@@ -30,6 +30,9 @@ export function LatestReports() {
         border: '1px solid var(--border-default)',
         boxShadow: 'var(--shadow-sm)',
         overflow: 'hidden',
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
       }}
     >
       {/* Header */}
@@ -38,8 +41,9 @@ export function LatestReports() {
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          padding: '16px 20px',
+          padding: '14px 20px',
           borderBottom: '1px solid var(--border-subtle)',
+          flexShrink: 0,
         }}
       >
         <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>Latest Reports</h3>
@@ -61,9 +65,10 @@ export function LatestReports() {
         </button>
       </div>
 
-      <div style={{ overflowX: 'auto' }}>
+      {/* Only the rows scroll; header row stays pinned */}
+      <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
+          <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
             <tr style={{ background: 'var(--bg-workspace)' }}>
               {['Report Name', 'Type', 'Generated At', 'Status'].map((col) => (
                 <th
@@ -86,7 +91,7 @@ export function LatestReports() {
           </thead>
           <tbody>
             {hasRealReports ? (
-              reportList.slice(0, 5).map((r) => (
+              reportList.slice(0, 10).map((r) => (
                 <RealReportRow key={r.report_id} report={r} onClick={() => navigate(`/reports/${r.report_id}`)} />
               ))
             ) : (
@@ -98,14 +103,14 @@ export function LatestReports() {
             )}
           </tbody>
         </table>
-
-        {hasRealReports && (
-          <div style={{ padding: '8px 16px 10px', fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
-            <FileText size={11} />
-            {reportList.length} generated report{reportList.length !== 1 ? 's' : ''}
-          </div>
-        )}
       </div>
+
+      {hasRealReports && (
+        <div style={{ padding: '8px 16px 10px', fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5, borderTop: '1px solid var(--border-subtle)', flexShrink: 0 }}>
+          <FileText size={11} />
+          {reportList.length} generated report{reportList.length !== 1 ? 's' : ''}
+        </div>
+      )}
     </div>
   );
 }

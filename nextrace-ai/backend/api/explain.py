@@ -14,7 +14,7 @@ router = APIRouter()
 
 Category = Literal[
     "icmp_recon", "port_scan", "auth_probe", "lateral_movement", "suspicious_dns",
-    "data_transfer", "c2_channel", "traffic_flood", "anomalous_flow",
+    "data_transfer", "c2_channel", "traffic_flood", "anomalous_flow", "auth_success", "tool_download",
 ]
 Severity = Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
 Stage = Literal[

@@ -32,7 +32,7 @@ export function AlertTable({ alerts, selectedId, onSelect }: AlertTableProps) {
       source: 'alert',
       alertId: alert.id,
     });
-    navigate(`/investigation?${params.toString()}`);
+    navigate(`/attack-prediction?${params.toString()}`);
   }
 
   function formatTime(ts: string) {

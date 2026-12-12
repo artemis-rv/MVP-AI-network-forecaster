@@ -1,5 +1,5 @@
 import { Tour } from '@/components/tour/Tour';
-import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TopBar } from '@/components/layout/TopBar';
@@ -7,10 +7,8 @@ import { ToastContainer } from '@/components/ui/Toast';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { LiveMonitoringPage } from '@/pages/LiveMonitoringPage';
 import { AttackPredictionPage } from '@/pages/AttackPredictionPage';
-import { InvestigationPage } from '@/pages/InvestigationPage';
 import { HistoricalAnalysisPage } from '@/pages/HistoricalAnalysisPage';
 import { AdminDashboardPage } from '@/pages/AdminDashboardPage';
-import { ForensicAnalysisPage } from '@/pages/ForensicAnalysisPage';
 import { SimulationPage } from '@/pages/SimulationPage';
 import { ReportPage } from '@/pages/ReportPage';
 import { UserManagementPage } from '@/pages/UserManagementPage';
@@ -61,9 +59,8 @@ function App() {
                   <Route path="/live-monitoring" element={<LiveMonitoringPage />} />
                   <Route path="/attack-prediction" element={<AttackPredictionPage />} />
                   <Route path="/alerts" element={<AlertsPage />} />
-                  <Route path="/investigation" element={<InvestigationPage />} />
+                  <Route path="/investigation" element={<InvestigationRedirect />} />
                   <Route path="/historical-pcap" element={<HistoricalAnalysisPage />} />
-                  <Route path="/forensic/:jobId" element={<ForensicAnalysisPage />} />
                   <Route path="/simulation" element={<SimulationPage />} />
                 </>
               )}
@@ -87,3 +84,9 @@ function App() {
 }
 
 export default App;
+
+/** Investigation now lives inside Attack Prediction; old links keep their ?ip=… selection. */
+function InvestigationRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/attack-prediction${search}`} replace />;
+}

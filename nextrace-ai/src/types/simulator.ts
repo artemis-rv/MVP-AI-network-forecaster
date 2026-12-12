@@ -1,5 +1,5 @@
 // NEXTRACE AI — Simulator TypeScript Types (Step 7)
-// Completely isolated from live, forecast, historical, forensic, investigation types.
+// Completely isolated from live, forecast, historical, investigation types.
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 

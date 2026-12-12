@@ -3,11 +3,14 @@
 // No imports from live or forecast modules.
 
 import { create } from 'zustand';
-import type {
-  HistoricalJobMeta,
-  HistoricalJobStatus,
-  HistoricalJobStatusResponse,
-  HistoricalResult,
+import {
+  integrityFromEnvelope,
+  type EvidenceIntegrity,
+  type HistoricalJobMeta,
+  type HistoricalJobResult,
+  type HistoricalJobStatus,
+  type HistoricalJobStatusResponse,
+  type HistoricalResult,
 } from '@/types/historical';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000';
@@ -25,6 +28,7 @@ interface HistoricalStore {
   currentStage:    string;
   error:           string | null;
   result:          HistoricalResult | null;
+  integrity:       EvidenceIntegrity | null;
   isDemo:          boolean;
 
   // ── UI state ──────────────────────────────────────────────────────────────
@@ -61,6 +65,7 @@ export const useHistoricalStore = create<HistoricalStore>((set, get) => ({
   currentStage:        '',
   error:               null,
   result:              null,
+  integrity:           null,
   isDemo:              false,
   selectedEntityIp:    null,
   selectedTimelineIdx: null,
@@ -70,7 +75,7 @@ export const useHistoricalStore = create<HistoricalStore>((set, get) => ({
     _stopPolling();
     set({
       status: 'queued', progress: 0, error: null,
-      result: null, currentJobId: null, jobMeta: null,
+      result: null, integrity: null, currentJobId: null, jobMeta: null,
       packetsProcessed: 0, flowsDetected: 0, currentStage: 'uploading', isDemo: false,
     });
 
@@ -99,7 +104,7 @@ export const useHistoricalStore = create<HistoricalStore>((set, get) => ({
     _stopPolling();
     set({
       status: 'queued', progress: 0, error: null,
-      result: null, currentJobId: null, jobMeta: null,
+      result: null, integrity: null, currentJobId: null, jobMeta: null,
       packetsProcessed: 0, flowsDetected: 0, currentStage: 'queued', isDemo: true,
     });
 
@@ -165,8 +170,8 @@ export const useHistoricalStore = create<HistoricalStore>((set, get) => ({
         set({ status: 'failed', error: detail.detail ?? 'Failed to fetch result' });
         return;
       }
-      const envelope = await res.json();
-      set({ result: envelope.result, status: 'completed' });
+      const envelope: HistoricalJobResult = await res.json();
+      set({ result: envelope.result, integrity: integrityFromEnvelope(envelope), status: 'completed' });
     } catch (err) {
       set({ status: 'failed', error: String(err) });
     }
@@ -178,7 +183,7 @@ export const useHistoricalStore = create<HistoricalStore>((set, get) => ({
     set({
       currentJobId: null, jobMeta: null, status: 'idle',
       progress: 0, packetsProcessed: 0, flowsDetected: 0,
-      currentStage: '', error: null, result: null, isDemo: false,
+      currentStage: '', error: null, result: null, integrity: null, isDemo: false,
       selectedEntityIp: null, selectedTimelineIdx: null,
     });
   },

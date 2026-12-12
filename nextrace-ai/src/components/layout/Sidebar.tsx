@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
-  LayoutGrid, Radar, TrendingUp, Bell, Search,
+  LayoutGrid, Radar, TrendingUp, Bell,
   Database, FileText, ShieldCheck, Activity, Zap, Target,
   ChevronDown, ChevronLeft, ChevronRight, BarChart3
 } from 'lucide-react';
@@ -69,7 +69,6 @@ export function Sidebar() {
         items: [
           { id: 'overview', label: 'Dashboard', icon: LayoutGrid, path: '/' },
           { id: 'live-monitoring', label: 'Live Monitoring', icon: Radar, path: '/live-monitoring' },
-          { id: 'investigation', label: 'Investigation', icon: Search, path: '/investigation' },
           { id: 'attack-prediction', label: 'Attack Prediction', icon: TrendingUp, path: '/attack-prediction' },
           { id: 'path-forecaster', label: 'Attack Path Forecaster', icon: Target, path: '/simulation' },
           { id: 'alerts', label: 'Alerts', icon: Bell, path: '/alerts', badge: activeAlertsBadge > 0 ? activeAlertsBadge : undefined },
@@ -77,7 +76,7 @@ export function Sidebar() {
       },
       {
         id: 'historical',
-        title: 'Forensic & Historical',
+        title: 'Historical',
         items: [
           { id: 'historical-pcap', label: 'Historical PCAP', icon: Database, path: '/historical-pcap' },
           { id: 'reports', label: 'Reports', icon: FileText, path: '/reports' },

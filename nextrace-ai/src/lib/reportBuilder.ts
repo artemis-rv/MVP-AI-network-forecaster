@@ -1,17 +1,14 @@
 // NEXTRACE AI — Structured report builder
-// One builder for every "Generate Report" entry point (Attack Prediction, Historical, Forensic).
+// One builder for every "Generate Report" entry point (Attack Prediction, Investigation, Historical).
 // Reports are assembled from the same state the pages render — grouped activities, risk entities,
-// alerts, forecast, forensic reasoning — so a report never contains data the analyst has not seen.
+// alerts, forecast — so a report never contains data the analyst has not seen.
 // Output uses the existing `Report` shape, so ReportPage and the JSON / Markdown / PDF exporters work unchanged.
 
 import type { Report, ReportSection, Finding, FindingSeverity } from '@/types/report';
 import type { Alert } from '@/types/alert';
 import type { ForecastResult } from '@/types/forecast';
 import type { SessionStatus, TemporalState } from '@/types/live';
-import type { HistoricalResult } from '@/types/historical';
-import type {
-  EvidenceIntegrity, Hypothesis, FinalAssessment, AntiForensicIndicator,
-} from '@/types/forensic';
+import type { HistoricalResult, EvidenceIntegrity } from '@/types/historical';
 import type { TrafficSummary } from '@/store/liveStore';
 import {
   type GroupedActivity, GROUPING, SEVERITY_RANK, significantActivities,
@@ -442,46 +439,8 @@ export function buildInvestigationReport(input: InvestigationReportInput): Repor
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// HISTORICAL / FORENSIC REPORT
+// HISTORICAL REPORT
 // ═══════════════════════════════════════════════════════════════════════════
-
-export interface HypothesisValidation {
-  verdict: 'Confirmed' | 'Rejected' | 'Needs more data';
-  note: string;
-  at: number;
-}
-
-export interface ForensicReportPart {
-  forensicId: string | null;
-  integrity: EvidenceIntegrity | null;
-  hypotheses: Hypothesis[];
-  finalAssessment: FinalAssessment | null;
-  indicators: AntiForensicIndicator[];
-  /** Analyst validation per hypothesis id. */
-  validations?: Record<string, HypothesisValidation>;
-}
-
-/** Adapts forensic store state; returns null unless forensic analysis completed for this job. */
-export function forensicPartFrom(fz: {
-  selectedHistoricalJobId: string | null;
-  status: string;
-  forensicId: string | null;
-  integrity: EvidenceIntegrity | null;
-  hypotheses: Hypothesis[];
-  finalAssessment: FinalAssessment | null;
-  antiForensicIndicators: AntiForensicIndicator[];
-  validations?: Record<string, HypothesisValidation>;
-}, jobId: string): ForensicReportPart | null {
-  if (fz.selectedHistoricalJobId !== jobId || String(fz.status).toLowerCase() !== 'completed') return null;
-  return {
-    forensicId: fz.forensicId,
-    integrity: fz.integrity,
-    hypotheses: fz.hypotheses,
-    finalAssessment: fz.finalAssessment,
-    indicators: fz.antiForensicIndicators,
-    validations: fz.validations,
-  };
-}
 
 export interface HistoricalReportInput {
   jobId: string;
@@ -489,7 +448,7 @@ export interface HistoricalReportInput {
   isDemo: boolean;
   result: HistoricalResult;
   activities: GroupedActivity[];
-  forensic?: ForensicReportPart | null;
+  integrity?: EvidenceIntegrity | null;
 }
 
 export function historicalLimitations(input: { isDemo: boolean; result: HistoricalResult }): string[] {
@@ -506,7 +465,6 @@ export function historicalLimitations(input: { isDemo: boolean; result: Historic
 export function buildHistoricalReport(input: HistoricalReportInput): Report {
   const acts = significantActivities(input.activities);
   const r = input.result;
-  const fz = input.forensic;
   const sev = worst(acts);
   const protoMix = r.protocol_distribution
     .map(p => `${p.protocol} ${r.packet_count ? Math.round((p.count / r.packet_count) * 100) : 0}%`).join(', ');
@@ -523,7 +481,6 @@ export function buildHistoricalReport(input: HistoricalReportInput): Report {
           : `No suspicious activity was detected in ${r.packet_count.toLocaleString()} packets.`,
         overall_severity: sev,
         in_plain_language: plainLanguage(acts),
-        forensic_assessment: fz?.finalAssessment?.assessment_text ?? 'Forensic reasoning not run for this capture.',
         what_to_investigate_next: nextSteps(acts),
       },
       evidence_refs: [],
@@ -534,14 +491,13 @@ export function buildHistoricalReport(input: HistoricalReportInput): Report {
       title: 'Capture / Source Information',
       content: {
         analysis_id: input.jobId,
-        forensic_id: fz?.forensicId ?? 'n/a',
         capture_file: input.filename || 'unknown',
         capture_period: `${new Date(r.start_timestamp * 1000).toLocaleString()} – ${new Date(r.end_timestamp * 1000).toLocaleTimeString()}`,
         duration: formatActivityDuration(r.duration_seconds * 1000),
         packets: r.packet_count,
         flows: r.flow_count,
-        evidence_hash_sha256: fz?.integrity?.sha256 ?? 'Not computed (run Forensic Analysis)',
-        integrity_status: fz?.integrity?.status ?? 'Not assessed',
+        evidence_hash_sha256: input.integrity?.sha256 ?? 'Not recorded',
+        integrity_status: input.integrity?.status ?? 'Not assessed',
       },
       evidence_refs: [],
     },
@@ -588,74 +544,34 @@ export function buildHistoricalReport(input: HistoricalReportInput): Report {
     mitreSection(8, acts),
   ];
 
-  if (fz && fz.hypotheses.length) {
-    sections.push({
-      order: 9,
-      title: 'Forensic Hypotheses',
-      content: {
-        summary: 'Each hypothesis is tested against the capture; the verdict and the analyst\'s validation are listed separately.',
-        hypotheses: fz.hypotheses.map(h => {
-          const v = fz.validations?.[h.id];
-          return `${h.title} — engine verdict ${h.status.replace('_', ' ')} (${h.confidence}%, ` +
-            `${h.supporting_evidence.length} supporting / ${h.contradicting_evidence.length} contradicting); ` +
-            `analyst: ${v ? `${v.verdict}${v.note ? ` — ${v.note}` : ''}` : 'not yet validated'}`;
-        }),
-      },
-      evidence_refs: fz.hypotheses.map(h => h.id),
-    });
-  }
-
   sections.push({
     order: sections.length + 1,
     title: 'Evidence Limitations',
     content: {
-      limitations: [
-        ...historicalLimitations(input),
-        ...(fz?.finalAssessment?.limitations ?? []),
-      ].filter((v, i, arr) => arr.indexOf(v) === i),
-      evidence_limitation_indicators: (fz?.indicators ?? []).map(i => `[${i.severity}] ${i.type}: ${i.description}`),
+      limitations: historicalLimitations(input),
     },
-    evidence_refs: (fz?.indicators ?? []).map(i => i.id),
+    evidence_refs: [],
   });
 
   const findings: Finding[] = acts.map(a => activityFinding(a, 'historical', input.jobId));
-  for (const h of fz?.hypotheses ?? []) {
-    // An analyst rejection overrides the engine verdict; an analyst confirmation always includes it.
-    const verdict = fz?.validations?.[h.id]?.verdict;
-    if (verdict === 'Rejected') continue;
-    if (verdict !== 'Confirmed' && h.status !== 'SUPPORTED' && h.status !== 'PLAUSIBLE') continue;
-    findings.push({
-      id: h.id,
-      title: h.title,
-      category: 'Hypothesis',
-      severity: h.confidence >= 70 ? 'HIGH' : 'MEDIUM',
-      confidence: h.confidence,
-      summary: h.description,
-      evidence: h.supporting_evidence,
-      source_type: 'historical',
-      source_id: input.jobId,
-      created_at: nowSec(),
-    });
-  }
 
   const counts = severityCounts(acts);
   return {
     report_id: `RPT-HIST-${stamp()}`,
     report_type: 'historical',
     source_id: input.jobId,
-    title: `Forensic Analysis Report — ${input.filename || input.jobId}`,
+    title: `Historical Analysis Report — ${input.filename || input.jobId}`,
     generated_at: nowSec(),
     status: 'GENERATED',
     sections: numbered(sections),
     findings,
-    disclaimer: 'Prototype forensic report. Heuristic findings require expert validation and are not legally admissible evidence.',
+    disclaimer: 'Prototype historical analysis report. Heuristic findings require expert validation and are not legally admissible evidence.',
     metadata: {
       job_id: input.jobId,
       filename: input.filename,
       is_demo: input.isDemo,
-      forensic_id: fz?.forensicId ?? undefined,
       generated_at: nowSec(),
-      analysis_status: fz?.finalAssessment ? 'historical + forensic completed' : 'historical completed',
+      analysis_status: 'historical completed',
       local: true,
       kpis: [
         { label: 'Packets Parsed', value: r.packet_count.toLocaleString() },

@@ -1,6 +1,6 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, Fragment } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Search, Bell, ChevronDown, Moon, Sun, X, User, Settings, LogOut, ArrowRight, CheckCircle2, HelpCircle } from 'lucide-react';
+import { Search, Bell, ChevronDown, ChevronUp, Moon, Sun, X, User, Settings, LogOut, ArrowRight, CheckCircle2, HelpCircle, CornerDownLeft } from 'lucide-react';
 import { useAppStore, AppNotification } from '@/store/appStore';
 import { useLiveStore } from '@/store/liveStore';
 import { useAlertStore } from '@/store/alertStore';
@@ -8,6 +8,20 @@ import { apiService } from '@/services/api';
 import { wsService } from '@/services/websocket';
 import { LiveIndicator } from '@/components/layout/LiveIndicator';
 import { startTour } from '@/components/tour/tourStore';
+import { buildSearchIndex, searchIndex, type SearchResult, type SearchKind } from '@/lib/globalSearch';
+
+const KIND_COLOR: Record<SearchKind, string> = {
+  IP: '#3b82f6', Activity: '#ef4444', Alert: '#f97316', Finding: '#8b5cf6', Report: '#0ea5e9', Stage: '#eab308', Page: '#64748b',
+};
+
+/** Wraps every occurrence of the query tokens in <mark>, like find-in-document. */
+function highlight(text: string, tokens: string[]) {
+  if (!tokens.length) return text;
+  const re = new RegExp(`(${tokens.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
+  return text.split(re).map((part, i) => i % 2
+    ? <mark key={i} style={{ background: '#fde68a', color: 'inherit', borderRadius: 2, padding: '0 1px' }}>{part}</mark>
+    : <Fragment key={i}>{part}</Fragment>);
+}
 
 export function TopBar() {
   const navigate = useNavigate();
@@ -54,6 +68,55 @@ export function TopBar() {
 
   const [searchValue, setSearchValue] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
+  // Results exist only after Enter; `searchedFor` is the query they belong to.
+  const [results, setResults] = useState<SearchResult[] | null>(null);
+  const [searchedFor, setSearchedFor] = useState('');
+  const [activeIdx, setActiveIdx] = useState(0);
+
+  const runSearch = () => {
+    const q = searchValue.trim();
+    if (!q) { setResults(null); return; }
+    setResults(searchIndex(buildSearchIndex(), q));
+    setSearchedFor(q);
+    setActiveIdx(0);
+  };
+
+  const closeSearch = () => { setResults(null); setSearchOpen(false); searchRef.current?.blur(); };
+
+  const openResult = (r: SearchResult) => {
+    if (r.alertId) selectAlert(r.alertId);
+    navigate(r.href);
+    closeSearch();
+  };
+
+  const step = (dir: 1 | -1) => {
+    if (!results?.length) return;
+    setActiveIdx(i => (i + dir + results.length) % results.length);
+  };
+
+  const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      // Same query already searched → Enter opens the highlighted match; otherwise search
+      if (results?.length && searchValue.trim() === searchedFor) openResult(results[activeIdx]);
+      else runSearch();
+    } else if (e.key === 'ArrowDown' && results) { e.preventDefault(); step(1); }
+    else if (e.key === 'ArrowUp' && results) { e.preventDefault(); step(-1); }
+  };
+
+  // Keep the highlighted result in view inside the dropdown only
+  useEffect(() => {
+    const box = resultsRef.current;
+    const row = box?.querySelector<HTMLElement>(`[data-idx="${activeIdx}"]`);
+    if (box && row) {
+      if (row.offsetTop < box.scrollTop) box.scrollTop = row.offsetTop;
+      else if (row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = row.offsetTop + row.offsetHeight - box.clientHeight;
+    }
+  }, [activeIdx, results]);
+
+  const tokens = searchedFor.toLowerCase().split(/\s+/).filter(Boolean);
   const notifRef = useRef<HTMLDivElement>(null);
   const userRef = useRef<HTMLDivElement>(null);
 
@@ -76,6 +139,7 @@ export function TopBar() {
       }
       if (e.key === 'Escape') {
         setSearchOpen(false);
+        setResults(null);
         setUserMenuOpen(false);
         setNotifPanelOpen(false);
       }
@@ -89,6 +153,7 @@ export function TopBar() {
     const handler = (e: MouseEvent) => {
       if (notifRef.current && !notifRef.current.contains(e.target as Node)) setNotifPanelOpen(false);
       if (userRef.current && !userRef.current.contains(e.target as Node)) setUserMenuOpen(false);
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) { setResults(null); setSearchOpen(false); }
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
@@ -115,6 +180,7 @@ export function TopBar() {
     >
       {/* Search Bar */}
       <div
+        ref={searchBoxRef}
         data-tour="search"
         style={{
           flex: 1,
@@ -146,7 +212,8 @@ export function TopBar() {
             ref={searchRef}
             value={searchValue}
             onChange={(e) => setSearchValue(e.target.value)}
-            placeholder="Search IP, domain, alert, or investigation..."
+            onKeyDown={onSearchKey}
+            placeholder="Search IPs, activities, alerts, findings, reports… (Enter)"
             style={{
               flex: 1,
               border: 'none',
@@ -158,9 +225,26 @@ export function TopBar() {
             }}
           />
           {searchValue ? (
-            <button onClick={() => setSearchValue('')} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0, display: 'flex' }}>
+            <>
+            {results && results.length > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginRight: 4, whiteSpace: 'nowrap' }}>
+                  {activeIdx + 1} of {results.length}
+                </span>
+                <button type="button" aria-label="Previous match" title="Previous (↑)" onClick={(e) => { e.stopPropagation(); step(-1); }}
+                  style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 2, display: 'flex' }}>
+                  <ChevronUp size={14} color="var(--text-secondary)" />
+                </button>
+                <button type="button" aria-label="Next match" title="Next (↓)" onClick={(e) => { e.stopPropagation(); step(1); }}
+                  style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 2, display: 'flex' }}>
+                  <ChevronDown size={14} color="var(--text-secondary)" />
+                </button>
+              </div>
+            )}
+            <button onClick={(e) => { e.stopPropagation(); setSearchValue(''); setResults(null); searchRef.current?.focus(); }} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0, display: 'flex' }}>
               <X size={14} color="var(--text-muted)" />
             </button>
+            </>
           ) : (
             <kbd
               style={{
@@ -178,6 +262,58 @@ export function TopBar() {
             </kbd>
           )}
         </div>
+
+        {results && (
+          <div
+            style={{
+              position: 'absolute', top: 'calc(100% + 6px)', left: 0, right: 0,
+              background: 'var(--bg-card)', border: '1px solid var(--border-default)', borderRadius: 12,
+              boxShadow: 'var(--shadow-lg)', zIndex: 200, overflow: 'hidden',
+            }}
+          >
+            {results.length === 0 ? (
+              <div style={{ padding: '18px 16px', fontSize: 13, color: 'var(--text-muted)', textAlign: 'center' }}>
+                No results found for “{searchedFor}”
+              </div>
+            ) : (
+              <>
+                <div ref={resultsRef} style={{ maxHeight: 360, overflowY: 'auto', padding: 4, position: 'relative' }}>
+                  {results.map((r, i) => (
+                    <button
+                      key={`${r.kind}-${r.href}-${r.title}-${i}`}
+                      type="button"
+                      data-idx={i}
+                      onMouseEnter={() => setActiveIdx(i)}
+                      onClick={() => openResult(r)}
+                      style={{
+                        width: '100%', display: 'flex', alignItems: 'flex-start', gap: 10, textAlign: 'left',
+                        padding: '8px 10px', borderRadius: 8, border: 'none', cursor: 'pointer',
+                        background: i === activeIdx ? 'var(--primary-light)' : 'transparent',
+                      }}
+                    >
+                      <span style={{
+                        flexShrink: 0, marginTop: 1, fontSize: 10, fontWeight: 700, letterSpacing: 0.3, textTransform: 'uppercase',
+                        color: KIND_COLOR[r.kind], background: `${KIND_COLOR[r.kind]}1a`, borderRadius: 4, padding: '2px 6px', minWidth: 58, textAlign: 'center',
+                      }}>{r.kind}</span>
+                      <span style={{ minWidth: 0, flex: 1 }}>
+                        <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {highlight(r.title, tokens)}
+                        </span>
+                        <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {highlight(r.subtitle, tokens)}
+                        </span>
+                      </span>
+                      {i === activeIdx && <CornerDownLeft size={13} color="var(--text-muted)" style={{ flexShrink: 0, marginTop: 3 }} />}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ borderTop: '1px solid var(--border-subtle)', padding: '6px 12px', fontSize: 11, color: 'var(--text-muted)', display: 'flex', gap: 12 }}>
+                  <span>↑ ↓ move</span><span>Enter open</span><span>Esc close</span>
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       <div style={{ flex: 1 }} />

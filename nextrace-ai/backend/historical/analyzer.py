@@ -83,6 +83,8 @@ def run_analysis(
     # 4 — Heuristic detection
     _progress("detection", 78.0)
     suspicious_events = _detect_suspicious_activity(packets, flows, windows)
+    from backend.historical.campaign import refine
+    suspicious_events = refine(packets, flows, suspicious_events)
     _progress("detection", 90.0)
 
     # 5 — Timeline + stage observations
@@ -382,6 +384,11 @@ _STAGE_MAPPING = {
     "backdoor_c2_indicator":    ("Command & Control", "Backdoor / C2 Communication"),
     "large_transfer_indicator": ("Data Exfiltration", "High Volume Transfer"),
     "high_rate_indicator":      ("Impact",            "Traffic Flood / DoS"),
+    "host_discovery_indicator": ("Reconnaissance",    "Host Discovery Probe"),
+    "auth_success_indicator":   ("Initial Access",    "Brute Force Succeeded"),
+    "tool_download_indicator":  ("Command & Control", "Malicious Tool Download"),
+    "c2_beacon_indicator":      ("Command & Control", "C2 Beaconing"),
+    "lateral_movement_indicator": ("Lateral Movement", "Remote Service Session"),
 }
 
 

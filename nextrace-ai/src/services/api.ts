@@ -4,10 +4,6 @@
 import type { SessionStatus } from '@/types/live';
 import type { ForecastResult } from '@/types/forecast';
 import type {
-  ForensicStatusResponse,
-  ForensicResultEnvelope,
-} from '@/types/forensic';
-import type {
   Report,
   ReportListResponse,
   GenerateReportResponse,
@@ -74,21 +70,7 @@ export const apiService = {
     return request('/api/forecast/current');
   },
 
-  // ── Forensic Analysis — isolated from all live/forecast methods ──────────────
-
-  async startForensicAnalysis(historicalJobId: string): Promise<{ historical_job_id: string; status: string; message: string }> {
-    return request(`/api/forensic/${historicalJobId}/analyze`, { method: 'POST' });
-  },
-
-  async getForensicStatus(historicalJobId: string): Promise<ForensicStatusResponse> {
-    return request(`/api/forensic/${historicalJobId}/status`);
-  },
-
-  async getForensicResult(historicalJobId: string): Promise<ForensicResultEnvelope> {
-    return request(`/api/forensic/${historicalJobId}/result`);
-  },
-
-  // ── Simulator — isolated from all live/forecast/historical/forensic methods ─
+  // ── Simulator — isolated from all live/forecast/historical methods ─
 
   async getScenarios(): Promise<import('@/types/simulator').ScenariosResponse> {
     return request('/api/simulator/scenarios');
@@ -131,7 +113,7 @@ export const apiService = {
     return request(`/api/simulator/${simulationId}/result`);
   },
 
-  // ── Reports — isolated from all live/forecast/historical/forensic/simulator methods ─
+  // ── Reports — isolated from all live/forecast/historical/simulator methods ─
 
   async getHistoricalFindings(jobId: string): Promise<FindingsResponse> {
     return request(`/api/reports/historical/${jobId}/findings`);
@@ -209,6 +191,16 @@ export const apiService = {
   async explain(body: ExplainRequest): Promise<ExplainResponse> {
     return request('/api/explain', { method: 'POST', body: JSON.stringify(body) });
   },
+
+  /** Whether the local (Ollama) assistant model is configured and running on the backend machine. */
+  async assistantStatus(): Promise<AssistantStatus> {
+    return request('/api/assistant/status');
+  },
+
+  /** Ask the local assistant model; rejects (503) when it is unavailable so the caller can fall back. */
+  async assistantChat(body: AssistantChatRequest): Promise<{ answer: string; model: string }> {
+    return request('/api/assistant/chat', { method: 'POST', body: JSON.stringify(body) });
+  },
 };
 
 export interface ExplainActivityFacts {
@@ -230,6 +222,58 @@ export interface ExplainRequest {
   context: 'historical' | 'live' | 'investigation';
   totals: { packets: number; flows: number; duration_seconds: number };
   activities: ExplainActivityFacts[];
+}
+
+export interface AssistantStatus {
+  enabled: boolean;
+  model: string | null;
+  reason: string | null;
+}
+
+export interface AssistantChatRequest {
+  question: string;
+  history: { role: 'user' | 'assistant'; text: string }[];
+  facts: {
+    /** Signed-in role; the server drops every section the role cannot open. */
+    role: 'soc' | 'admin';
+    mode: 'benign' | 'suspicious' | null;
+    running: boolean;
+    selected_ip: string | null;
+    totals: ExplainRequest['totals'];
+    forecast: {
+      current_stage: string; predicted_next_stage: string; confidence: number; is_benign: boolean;
+      target: string | null; time_window: string | null; evidence: string[];
+    } | null;
+    attack_path: { attacker: string | null; victim: string | null; next_target: string | null } | null;
+    entities: { ip: string; risk: 'High' | 'Medium' | 'Low'; status: string; role: string | null; activities: number }[];
+    activities: ExplainActivityFacts[];
+    observed_stages: string[];
+    alert_counts: Record<string, number>;
+    alerts: { id: string; title: string; severity: string; status: string; source_ip: string | null; destination_ip: string | null; event_count: number }[];
+    findings: { host: string | null; summary: string; current_stage: string; predicted_next: string }[];
+    reports: { title: string; type: string; generated: string; finding_count: number; top_findings: string[] }[];
+    pcap: {
+      file: string;
+      captured: string | null;
+      totals: ExplainRequest['totals'];
+      stages: string[];
+      activity_count: number;
+      top_sources: string[];
+      top_destinations: string[];
+      activities: ExplainActivityFacts[];
+    } | null;
+    /** Project-wide search hits for the question's words (live and forensic kept apart by `source`). */
+    matches: AssistantMatch[];
+    requested: ('alerts' | 'findings' | 'reports' | 'pcap')[];
+  };
+}
+
+export interface AssistantMatch {
+  source: 'live' | 'forensic' | 'alerts' | 'reports' | 'investigation' | 'forecast' | 'page';
+  kind: string;
+  title: string;
+  detail: string;
+  page: string;
 }
 
 export interface ExplainResponse {

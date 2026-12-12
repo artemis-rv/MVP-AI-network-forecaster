@@ -65,7 +65,7 @@ export function SimulatorLiveTraffic({
       <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
           <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)' }}>Traffic Trend</span>
-          <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>Packets / connections · bytes</span>
+          {/* Left axis: packets / connections · right axis: bytes */}
         </div>
         <div style={{ width: '100%', height: 190 }}>
           <ResponsiveContainer width="100%" height="100%">

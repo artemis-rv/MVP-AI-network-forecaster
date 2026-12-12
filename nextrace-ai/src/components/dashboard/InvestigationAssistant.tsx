@@ -4,6 +4,11 @@ import { Send, Bot, User, MessageCircle, X } from 'lucide-react';
 import { useLiveStore } from '@/store/liveStore';
 import { useForecastStore } from '@/store/forecastStore';
 import { useInvestigationStore } from '@/store/investigationStore';
+import { apiService, type AssistantStatus } from '@/services/api';
+import { buildAssistantFacts } from '@/lib/assistantContext';
+import { useAppStore } from '@/store/appStore';
+import { significantActivities } from '@/lib/activityGrouping';
+import { deriveAttackRoles } from '@/components/prediction/attackRoles';
 
 interface Message {
   id: string;
@@ -17,12 +22,19 @@ export function InvestigationAssistant() {
     {
       id: 'intro',
       role: 'assistant',
-      text: "Hello! I'm the NEXTRACE AI Investigation Assistant. I can help you analyze alerts, investigate entities, and understand predicted attack paths. Select a quick question or type your own below.\n\n[Demo Assistant] Predefined responses for prototype evaluation.",
+      text: "Hello! I'm the NEXTRACE AI Investigation Assistant. I can help you analyze alerts, investigate entities, and understand predicted attack paths. Select a quick question or type your own below.\n\nAnswers come from a local model when one is running, otherwise from built-in rules.",
     },
   ]);
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [llm, setLlm] = useState<AssistantStatus | null>(null);
+
+  // Check for the local model each time the panel opens (Ollama may have been started meanwhile).
+  useEffect(() => {
+    if (!isOpen) return;
+    apiService.assistantStatus().then(setLlm).catch(() => setLlm(null));
+  }, [isOpen]);
 
   const scrollToBottom = () => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
 
@@ -42,7 +54,7 @@ export function InvestigationAssistant() {
   };
 
   const handleSend = () => {
-    if (!inputValue.trim()) return;
+    if (!inputValue.trim() || isTyping) return;   // one question at a time
     
     let answer = '';
     const qLower = inputValue.toLowerCase();
@@ -57,7 +69,24 @@ export function InvestigationAssistant() {
     const queriedIp = ipMatch ? ipMatch[0] : null;
     const queriedPort = portMatch ? portMatch[1] : null;
 
-    if (queriedIp) {
+    const isAdmin = useAppStore.getState().userRole === 'admin';
+    const liveActs = significantActivities(useLiveStore.getState().activities);
+    const roles = liveActs.length
+      ? deriveAttackRoles(currentForecast && !currentForecast.is_benign ? currentForecast : null, liveActs, liveNodes, liveEdges)
+      : null;
+
+    if (isAdmin && !/report|benchmark|model|user|system|health/.test(qLower)) {
+      answer = 'Your administrator role can see the Dashboard, Reports, Model Benchmark, User Management and System Health. Live traffic, alerts and PCAP analysis are available to SOC analysts.';
+    } else if (/\b(next|target|victim|attacker|who is attack)/.test(qLower) && !queriedIp) {
+      if (currentForecast && !currentForecast.is_benign && roles) {
+        const tgt = currentForecast.target && /^(\d{1,3}\.){3}\d{1,3}$/.test(currentForecast.target) ? currentForecast.target : roles.victim;
+        answer = `Live: predicted next stage is ${currentForecast.predicted_next_stage} (${(currentForecast.confidence * 100).toFixed(0)}% confidence), likely target ${tgt ?? 'not determined yet'}.`
+          + `\nAttack path: attacker ${roles.suspicious ?? 'unknown'} -> victim ${roles.victim ?? 'unknown'} -> predicted next host ${roles.next ?? 'none predicted yet'}.`
+          + `\nSee the stage card and entity graph on Attack Prediction.`;
+      } else {
+        answer = 'No attack is forecast right now, so there is no predicted next target. Start the Suspicious Demo on Live Monitoring to see one.';
+      }
+    } else if (queriedIp) {
        const node = liveNodes.find(n => n.ip === queriedIp);
        const nodeEvents = displayEvents.filter(e => e.src_ip === queriedIp || e.dst_ip === queriedIp);
        const edges = liveEdges.filter(e => e.from === node?.id || e.to === node?.id);
@@ -83,7 +112,7 @@ export function InvestigationAssistant() {
          answer = `I have ${findings.length} findings available for the current investigation:\n\n` +
                   findings.map((f, i) => `${i + 1}. [Confidence: ${f.confidence}] ${f.summary}`).join('\n\n');
        } else {
-         answer = `There are no specific findings generated for the current investigation yet. Try clicking "Generate AI Findings" on the Investigation page first.`;
+         answer = `There are no specific findings generated for the current investigation yet. Select a host on the Attack Prediction page and click "Findings" first.`;
        }
     } else if (qLower.includes('pcap')) {
        answer = `Based on the ingested PCAP data and our live analysis, we observed a total of ${displayEvents.length} network packets. You can drill down into specific IPs or ask about suspicious traffic to investigate further.`;
@@ -114,8 +143,23 @@ export function InvestigationAssistant() {
        answer = q?.answer ?? `I am dynamically analyzing the live traffic stream and any uploaded PCAPs. I can answer questions about specific IPs, ports, "traffic" volume, "suspicious" findings, or "evidence". Try asking something specific!`;
     }
 
-    handleQuestion(inputValue, answer);
+    const question = inputValue.trim();
     setInputValue('');
+    if (!llm?.enabled) { handleQuestion(question, answer); return; }
+
+    // Local model first; the rule-based answer above is the fallback.
+    const history = messages.filter(m => m.id !== 'intro').slice(-6).map(m => ({ role: m.role, text: m.text }));
+    setMessages(prev => [...prev, { id: Date.now().toString(), role: 'user', text: question }]);
+    setIsTyping(true);
+    apiService.assistantChat({ question: question.slice(0, 600), history, facts: buildAssistantFacts(question) })
+      .then(r => r.answer)
+      .catch((e: Error) => /→ 429/.test(e.message)
+        ? 'Too many questions in the last minute — wait a moment and ask again.'
+        : answer)
+      .then(text => {
+        setIsTyping(false);
+        setMessages(prev => [...prev, { id: (Date.now() + 1).toString(), role: 'assistant', text }]);
+      });
   };
 
   return (
@@ -195,7 +239,7 @@ export function InvestigationAssistant() {
           </div>
           <div>
             <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>Investigation Assistant</div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Ask questions about alerts, entities, or predictions.</div>
+            {/* Ask questions about alerts, entities, or predictions. */}
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -210,8 +254,9 @@ export function InvestigationAssistant() {
               borderRadius: 999,
               padding: '2px 8px',
             }}
+            title={llm?.enabled ? `Answers from the local model ${llm.model} (Ollama)` : llm?.reason ?? 'Rule-based answers'}
           >
-            DEMO
+            {llm?.enabled ? 'LOCAL AI' : 'DEMO'}
           </span>
           <button
             onClick={() => setIsOpen(false)}

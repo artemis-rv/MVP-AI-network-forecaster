@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import { useSimplifiedSimulatorStore, TopologyNode } from '@/store/simplifiedSimulatorStore';
 import { SimplifiedWholeNetworkGraph } from '@/components/simulation/SimplifiedWholeNetworkGraph';
-import { StepForecaster } from '@/components/simulation/StepForecaster';
 import { MitreMappingView } from '@/components/simulation/MitreMappingView';
 
 export function SimulationPage() {
@@ -41,7 +40,7 @@ export function SimulationPage() {
   } = useSimplifiedSimulatorStore();
 
   const [selectedNode, setSelectedNode] = useState<TopologyNode | null>(null);
-  const [activeTab, setActiveTab] = useState<'topology' | 'step-forecaster' | 'mitre'>('topology');
+  const [activeTab, setActiveTab] = useState<'topology' | 'mitre'>('topology');
 
   // Immediately ensure topology is initialized on mount
   useEffect(() => {
@@ -83,13 +82,6 @@ export function SimulationPage() {
               onClick={() => setActiveTab('topology')}
               icon={<Target size={14} />}
               label="Network Topology"
-            />
-            <TabBtn
-              active={activeTab === 'step-forecaster'}
-              onClick={() => setActiveTab('step-forecaster')}
-              icon={<TrendingUp size={14} />}
-              label={`Step Forecaster (${k} Steps)`}
-              badge={k.toString()}
             />
             <TabBtn
               active={activeTab === 'mitre'}
@@ -264,15 +256,9 @@ export function SimulationPage() {
                       </div>
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                      <div style={{ background: 'var(--bg-workspace)', padding: '8px 10px', borderRadius: 6 }}>
-                        <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Confidence</div>
-                        <div style={{ fontWeight: 800, color: '#059669', fontSize: 14 }}>{bestCandidate.confidence}%</div>
-                      </div>
-                      <div style={{ background: 'var(--bg-workspace)', padding: '8px 10px', borderRadius: 6 }}>
-                        <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Risk Score</div>
-                        <div style={{ fontWeight: 800, color: '#ef4444', fontSize: 14 }}>{bestCandidate.priority} / 100</div>
-                      </div>
+                    <div style={{ background: 'var(--bg-workspace)', padding: '8px 10px', borderRadius: 6 }}>
+                      <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Confidence</div>
+                      <div style={{ fontWeight: 800, color: '#059669', fontSize: 14 }}>{bestCandidate.confidence}%</div>
                     </div>
 
                     <div>
@@ -363,11 +349,6 @@ export function SimulationPage() {
             </>
           )}
 
-          {activeTab === 'step-forecaster' && (
-            <div style={cardStyle}>
-              <StepForecaster />
-            </div>
-          )}
 
           {activeTab === 'mitre' && (
             <MitreMappingView />

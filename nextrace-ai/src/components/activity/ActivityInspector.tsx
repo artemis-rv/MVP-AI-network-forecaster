@@ -2,11 +2,14 @@
 // Shows only fields that exist in the underlying data. Anything the source does not carry
 // (bytes for detector indicators, TCP flags for non-TCP traffic, payload text, …) is labelled
 // "not available" instead of being synthesised.
+// Events are grouped when each scores >= GROUPING.threshold similarity (activity type, source,
+// protocol, target, port) with the group while it is active. Payload metadata is the per-packet
+// header summary with numbers normalised to "#"; full payloads are not retained.
 
-import { X, Search, Info } from 'lucide-react';
+import { X, Search } from 'lucide-react';
 import type { EntityRelationship } from '@/types/historical';
 import {
-  type GroupedActivity, GROUPING, isActivityActive,
+  type GroupedActivity, isActivityActive,
   formatActivityBytes, formatActivityDuration,
 } from '@/lib/activityGrouping';
 import { SeverityPill } from '@/components/activity/ActivityList';
@@ -19,22 +22,17 @@ function clock(ms: number): string {
 const NA = 'Not available in source data';
 
 export function ActivityInspector({
-  activity, allActivities = [], relationships, live = false, sourceNote, onSelect, onInvestigate, onClose,
+  activity, relationships, live = false, onInvestigate, onClose,
 }: {
   activity: GroupedActivity;
-  allActivities?: GroupedActivity[];
   relationships?: EntityRelationship[];
   live?: boolean;
-  sourceNote?: string;
-  onSelect?: (a: GroupedActivity) => void;
   onInvestigate?: (ip: string) => void;
   onClose: () => void;
 }) {
   const a = activity;
   const sev = SEVERITY_STYLE[a.severity];
   const hosts = [...a.sources, ...a.targets.filter(t => !a.sources.includes(t))];
-  const related = allActivities.filter(o => o.id !== a.id && o.significant &&
-    [...o.sources, ...o.targets].some(h => hosts.includes(h)));
   const pairs = (relationships ?? []).filter(r => a.sources.includes(r.src_ip) && (a.targets.includes(r.dst_ip) || a.targets.includes('multiple_targets')));
   const flags = Object.entries(a.tcpFlags).sort((x, y) => y[1] - x[1]);
   const patterns = Object.entries(a.payloadPatterns).sort((x, y) => y[1] - x[1]);
@@ -68,12 +66,6 @@ export function ActivityInspector({
         </div>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 18 }}>
-          {sourceNote && (
-            <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 11, color: 'var(--text-muted)', background: 'var(--bg-workspace)', borderRadius: 8, padding: '8px 10px' }}>
-              <Info size={12} style={{ flexShrink: 0, marginTop: 1 }} /> {sourceNote}
-            </div>
-          )}
-
           {/* Why flagged */}
           <Block title="Why it was flagged">
             <div style={{ padding: '10px 12px', borderLeft: `3px solid ${sev.color}`, background: `${sev.color}0d`, borderRadius: '0 8px 8px 0', fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.5 }}>
@@ -84,19 +76,13 @@ export function ActivityInspector({
                 {a.detectorReasons.map((r, i) => <li key={i}>{r.split('(Demo')[0].trim()}</li>)}
               </ul>
             )}
-            <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 6 }}>
-              Grouped because each event scored ≥ {GROUPING.threshold} similarity (activity type, source, protocol, target, port)
-              with this group while it was active.
-            </div>
           </Block>
 
           {/* Core facts */}
           <Grid>
             <Fact label="Time range" value={`${clock(a.firstSeen)} – ${clock(a.lastSeen)}`} sub={formatActivityDuration(a.lastSeen - a.firstSeen)} mono />
-            <Fact label="Events grouped" value={a.eventCount.toLocaleString()} sub={a.detectorConfirmed ? 'detector indicators' : 'packets'} mono />
             <Fact label="Source" value={a.sources.join(', ')} mono />
             <Fact label={`Target${a.targets.length > 1 ? `s (${a.targets.length})` : ''}`} value={a.targets.join(', ')} mono />
-            <Fact label="Protocol(s)" value={a.protocols.join(', ')} />
             <Fact label="Bytes" value={a.bytes !== null ? formatActivityBytes(a.bytes) : NA} muted={a.bytes === null} />
           </Grid>
 
@@ -126,7 +112,6 @@ export function ActivityInspector({
                     <span style={{ color: 'var(--text-muted)', flexShrink: 0 }}>×{c}</span>
                   </div>
                 ))}
-                <Muted>Header summaries as recorded per packet; numbers normalised to “#”. Full payloads are not retained.</Muted>
               </div>
             ) : <Muted>{NA}</Muted>}
           </Block>
@@ -154,51 +139,10 @@ export function ActivityInspector({
                 {pairs.map(p => (
                   <div key={`${p.src_ip}-${p.dst_ip}`} style={{ fontSize: 11, color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
                     {p.src_ip} → {p.dst_ip}: {p.packet_count} pkts · {formatActivityBytes(p.byte_count)}
-                    <span style={{ color: 'var(--text-muted)' }}> (all traffic between these hosts)</span>
                   </div>
                 ))}
               </div>
             )}
-          </Block>
-
-          {related.length > 0 && (
-            <Block title="Related activities (shared hosts)">
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {related.map(o => (
-                  <button key={o.id} onClick={() => onSelect?.(o)}
-                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, textAlign: 'left', padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--bg-workspace)', cursor: onSelect ? 'pointer' : 'default' }}>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)' }}>{o.label} <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--text-muted)' }}>{o.id}</span></span>
-                    <SeverityPill severity={o.severity} />
-                  </button>
-                ))}
-              </div>
-            </Block>
-          )}
-
-          <Block title={`Events in this group (latest ${a.samples.length} of ${a.eventCount})`}>
-            <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 8, overflow: 'auto', maxHeight: 260 }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
-                <thead style={{ position: 'sticky', top: 0 }}>
-                  <tr style={{ background: 'var(--bg-workspace)' }}>
-                    {['Time', 'Source', 'Destination', 'Proto', 'Size', 'Header / info'].map(c => (
-                      <th key={c} style={{ padding: '6px 8px', textAlign: 'left', fontSize: 9, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{c}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...a.samples].reverse().map((s, i) => (
-                    <tr key={i} style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                      <td style={cell}>{clock(s.ts)}</td>
-                      <td style={cell}>{s.src}{s.srcPort ? `:${s.srcPort}` : ''}</td>
-                      <td style={cell}>{s.dst}{s.dstPort ? `:${s.dstPort}` : ''}</td>
-                      <td style={cell}>{s.protocol}</td>
-                      <td style={cell}>{s.bytes !== undefined ? `${s.bytes} B` : '—'}</td>
-                      <td style={{ ...cell, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={s.info}>{s.info ?? '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
           </Block>
 
           {onInvestigate && (
@@ -212,8 +156,6 @@ export function ActivityInspector({
     </>
   );
 }
-
-const cell: React.CSSProperties = { padding: '5px 8px', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)', whiteSpace: 'nowrap' };
 
 function Block({ title, children }: { title: string; children: React.ReactNode }) {
   return (
