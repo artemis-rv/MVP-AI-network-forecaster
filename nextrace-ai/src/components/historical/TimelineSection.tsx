@@ -4,17 +4,21 @@
 import { useMemo, useState } from 'react';
 import { BarSparkline, useSparklineHover } from '@/components/kit/bklit/sparkline';
 import { ActivityTimeline } from '@/components/activity/ActivityTimeline';
+import { usePaged } from '@/components/ui/motion/usePaged';
 import { SEVERITY_RANK, type GroupedActivity } from '@/lib/activityGrouping';
 import type { AlertSeverity } from '@/types/alert';
 import type { HistoricalResult, SuspiciousEvent, TemporalWindow } from '@/types/historical';
 import { Severity } from './bits';
 import { Disclosure } from './Disclosure';
+import { PagedList } from './PagedList';
 import { activityRowId } from './ids';
 import { clock, hostName, hostNames, plural, portProto } from './format';
 import { activityForEvent, mostSevere } from './eventActivity';
 import { denseWindows, windowIndexOf } from './traffic';
 
 const LIMIT = 6;
+const MORE_PER_PAGE = 10;
+const LOG_PER_PAGE = 8;
 
 function EventLine({ a }: { a: GroupedActivity }) {
   return (
@@ -105,15 +109,28 @@ export function TimelineSection({ result, activities, pinned, highlight, onInspe
   const ordered = [...activities].sort((a, b) => a.firstSeen - b.firstSeen);
   const [moreOpen, setMoreOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  const morePages = usePaged(ordered.slice(LIMIT), MORE_PER_PAGE);
+
+  // The detection log is paged by entry: each page hands the shared timeline only its own milestones.
+  const logEntries = activities
+    .flatMap(a => a.milestones.map(milestone => ({ id: a.id, ts: milestone.ts, milestone })))
+    .sort((a, b) => a.ts - b.ts);
+  const logPages = usePaged(logEntries, LOG_PER_PAGE, Infinity); // opens on the newest entries
+  const logActivities = activities
+    .map(a => ({ ...a, milestones: logPages.pageItems.filter(e => e.id === a.id).map(e => e.milestone) }))
+    .filter(a => a.milestones.length > 0);
 
   // A highlighted row beyond the first few has to be visible.
   const [seen, setSeen] = useState<string | number | null>(null);
   if (highlight && highlight.key !== seen) {
     setSeen(highlight.key);
-    if (ordered.findIndex(a => a.id === highlight.id) >= LIMIT) setMoreOpen(true);
+    const index = ordered.findIndex(a => a.id === highlight.id);
+    if (index >= LIMIT) {
+      setMoreOpen(true);
+      morePages.setPage(Math.floor((index - LIMIT) / MORE_PER_PAGE) + 1);
+    }
   }
 
-  const entries = activities.reduce((n, a) => n + a.milestones.length, 0);
   const row = (a: GroupedActivity) => (
     <li key={a.id}>
       <button type="button" id={activityRowId(a.id)} className="hpa-row hpa-event" data-pinned={a.id === pinned?.id || undefined}
@@ -143,14 +160,19 @@ export function TimelineSection({ result, activities, pinned, highlight, onInspe
           </div>
           {ordered.length > LIMIT && (
             <Disclosure open={moreOpen} onOpenChange={setMoreOpen} label={moreOpen ? 'Show fewer' : `Show all (${ordered.length - LIMIT} more)`}>
-              <ol className="hpa-rows">{ordered.slice(LIMIT).map(row)}</ol>
+              <PagedList {...morePages} label="Activity pages">
+                <ol className="hpa-rows" start={LIMIT + morePages.first}>{morePages.pageItems.map(row)}</ol>
+              </PagedList>
             </Disclosure>
           )}
-          <Disclosure open={logOpen} onOpenChange={setLogOpen} label={`Detection log (${plural(entries, 'entry', 'entries')})`}>
-            <div className="hpa-log">
-              <ActivityTimeline activities={activities} onSelect={a => onInspect(a.id)} onLocate={a => onLocate(a.id)} maxHeight={360}
-                emptyText="No major suspicious events in this capture." />
-            </div>
+          <Disclosure open={logOpen} onOpenChange={setLogOpen} label={`Detection log (${plural(logEntries.length, 'entry', 'entries')})`}>
+            <PagedList {...logPages} label="Detection log pages">
+              <div className="hpa-log">
+                {/* Remounted per page so an entry left open does not carry over; the height fits one page. */}
+                <ActivityTimeline key={logPages.page} activities={logActivities} onSelect={a => onInspect(a.id)} onLocate={a => onLocate(a.id)}
+                  maxHeight={2000} emptyText="No major suspicious events in this capture." />
+              </div>
+            </PagedList>
           </Disclosure>
         </>
       )}

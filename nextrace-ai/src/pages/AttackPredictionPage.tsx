@@ -6,7 +6,12 @@
 
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { FileText, Radio, AlertTriangle, CheckCircle2, TrendingUp, Target } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, TrendingUp } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { ClipboardList } from '@/components/animate-ui/icons/hugeicons/clipboard-list';
+import { RadioTower } from '@/components/animate-ui/icons/hugeicons/radio-tower';
+import { Route } from '@/components/animate-ui/icons/hugeicons/route';
+import { HoverFacts, HoverInfo } from '@/components/ui/motion/HoverInfo';
 import { useForecastStore } from '@/store/forecastStore';
 import { useLiveStore } from '@/store/liveStore';
 import { useAlertStore } from '@/store/alertStore';
@@ -187,19 +192,21 @@ export function AttackPredictionPage() {
             Forecast the next stage and investigate the hosts involved · Rule-based temporal analysis
           </p>
         </div>
-        <button
-          id="generate-live-report-btn"
-          onClick={handleSessionReport}
-          disabled={!runId}
-          title={runId ? 'Build a report from the current session state' : 'Start a live session first'}
-          style={{
-            display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700,
-            padding: '8px 16px', borderRadius: 8, border: 'none', color: 'white',
-            background: 'var(--primary)', cursor: runId ? 'pointer' : 'not-allowed', opacity: runId ? 1 : 0.5,
-          }}
-        >
-          <FileText size={13} /> Session Report
-        </button>
+        <AnimateIcon animateOnHover asChild>
+          <button
+            id="generate-live-report-btn"
+            onClick={handleSessionReport}
+            disabled={!runId}
+            title={runId ? 'Build a report from the current session state' : 'Start a live session first'}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700,
+              padding: '8px 16px', borderRadius: 8, border: 'none', color: 'white',
+              background: 'var(--primary)', cursor: runId ? 'pointer' : 'not-allowed', opacity: runId ? 1 : 0.5,
+            }}
+          >
+            <ClipboardList size={13} aria-hidden="true" /> Session Report
+          </button>
+        </AnimateIcon>
       </div>
 
       <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16, paddingTop: 14, paddingBottom: 40 }}>
@@ -221,7 +228,7 @@ export function AttackPredictionPage() {
         <>
           {/* ── Session context + forward-simulation shortcut ── */}
           <div style={{ ...cardStyle, padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', flexShrink: 0 }}>
-            <Radio size={15} color={isLive ? 'var(--color-live)' : 'var(--text-muted)'} />
+            <RadioTower size={15} color={isLive ? 'var(--color-live)' : 'var(--text-muted)'} aria-hidden="true" />
             <span style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5, flex: 1, minWidth: 240 }}>
               Session{' '}
               <strong style={{ fontFamily: 'var(--font-mono)' }}>{runId ?? session?.session_id ?? '—'}</strong>
@@ -231,17 +238,19 @@ export function AttackPredictionPage() {
                 <span style={{ color: 'var(--color-warning)', fontWeight: 600 }}> · note: opened for {requestedSession}, a newer session is now active</span>
               )}
             </span>
-            <button
-              onClick={() => navigate('/simulation')}
-              onMouseEnter={() => setForwardPreview(true)}
-              onMouseLeave={() => setForwardPreview(false)}
-              onFocus={() => setForwardPreview(true)}
-              onBlur={() => setForwardPreview(false)}
-              title="Project K steps forward across the whole enterprise topology"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, padding: '6px 12px', borderRadius: 8, background: 'var(--primary-light)', color: 'var(--primary)', border: '1px solid rgba(99,102,241,0.3)', cursor: 'pointer' }}
-            >
-              <Target size={13} /> Simulate forward paths →
-            </button>
+            <AnimateIcon animateOnHover asChild>
+              <button
+                onClick={() => navigate('/simulation')}
+                onMouseEnter={() => setForwardPreview(true)}
+                onMouseLeave={() => setForwardPreview(false)}
+                onFocus={() => setForwardPreview(true)}
+                onBlur={() => setForwardPreview(false)}
+                title="Project K steps forward across the whole enterprise topology"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, padding: '6px 12px', borderRadius: 8, background: 'var(--primary-light)', color: 'var(--primary)', border: '1px solid rgba(99,102,241,0.3)', cursor: 'pointer' }}
+              >
+                <Route size={13} aria-hidden="true" /> Simulate forward paths →
+              </button>
+            </AnimateIcon>
           </div>
 
           {/* ── Workspace: stage + entity (left) · graph (right) ── */}
@@ -285,25 +294,20 @@ export function AttackPredictionPage() {
 
           {/* ── Details in tabs: timeline · raw packet stream · evidence ── */}
           <div ref={tabsRef} data-tour="prediction-tabs" style={{ ...cardStyle, padding: 0, overflow: 'hidden', flexShrink: 0 }}>
-            <div style={{ padding: '0 14px', display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8, borderBottom: '1px solid var(--border-default)' }}>
-              <div style={{ flex: 1, minWidth: 0, marginBottom: -1 }}>
-                <Tabs<DetailTab>
-                  active={tab}
-                  onChange={setTab}
-                  tabs={[
-                    { id: 'timeline', label: 'Attack Timeline' },
-                    { id: 'stream', label: 'Raw Packet Stream' },
-                    { id: 'evidence', label: 'Why predicted?' },
-                  ]}
-                />
-              </div>
-              {entityIp && tab === 'timeline' && (
-                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 10, flexShrink: 0 }}>
+            <Tabs<DetailTab>
+              active={tab}
+              onChange={setTab}
+              tabs={[
+                { id: 'timeline', label: 'Attack Timeline' },
+                { id: 'stream', label: 'Raw Packet Stream' },
+                { id: 'evidence', label: 'Why predicted?' },
+              ]}
+              aside={entityIp && tab === 'timeline' && (
+                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', margin: '0 14px 10px 0', flexShrink: 0 }}>
                   Showing <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>{entityIp}</span>
                 </span>
               )}
-            </div>
-
+            >
             {/* Timeline and stream follow the entity selected for investigation */}
             {tab === 'timeline' && !entityIp ? (
               <div style={{ padding: '28px 18px', textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
@@ -323,6 +327,7 @@ export function AttackPredictionPage() {
                 {tab === 'evidence' && <EvidencePanel forecast={forecast} isBenign={isBenign} running={isLive} />}
               </div>
             )}
+            </Tabs>
           </div>
         </>
       )}
@@ -375,7 +380,13 @@ function EvidencePanel({ forecast, isBenign, running }: { forecast: ForecastResu
           <div style={sectionLabel}>Simulated Feature Contribution</div>
           {/* Demo weights, not SHAP values. */}
           {contributions.slice(0, 6).map((c, i) => (
-            <div key={i} style={{ marginBottom: 10 }}>
+            <HoverInfo key={i} content={
+              <HoverFacts title={c.feature} rows={[
+                ['Observed value', c.value.toLocaleString()],
+                ['Relative weight', `${Math.round(c.weight * 100)}%`],
+              ]} hint="Simulated demo weight, not a SHAP value." />
+            }>
+            <div tabIndex={0} style={{ marginBottom: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
                 <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500 }}>{c.feature}</span>
                 <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
@@ -391,6 +402,7 @@ function EvidencePanel({ forecast, isBenign, running }: { forecast: ForecastResu
                 }} />
               </div>
             </div>
+            </HoverInfo>
           ))}
         </div>
       )}

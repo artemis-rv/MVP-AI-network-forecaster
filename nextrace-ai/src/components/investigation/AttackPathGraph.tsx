@@ -289,7 +289,7 @@ export function AttackPathGraph({ focusIp, onNodeSelect }: AttackPathGraphProps)
         fitViewOptions={{ padding: 0.25 }}
         minZoom={0.3}
         maxZoom={2}
-        style={{ background: '#f8faff' }}
+        style={{ background: 'var(--bg-card)' }}
         proOptions={{ hideAttribution: true }}
       >
         <Background color="#e2e8f0" gap={20} size={1} />
@@ -299,7 +299,7 @@ export function AttackPathGraph({ focusIp, onNodeSelect }: AttackPathGraphProps)
             const t = (n.data as unknown as AttackNodeData)?.nodeType ?? 'server';
             return NODE_META[t]?.border ?? '#94a3b8';
           }}
-          style={{ background: '#f8faff', border: '1px solid #e2e8f0', borderRadius: 8 }}
+          style={{ background: 'var(--bg-card)', border: '1px solid #e2e8f0', borderRadius: 8 }}
           zoomable pannable
         />
       </ReactFlow>

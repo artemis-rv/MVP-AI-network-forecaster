@@ -1,12 +1,16 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { 
   Activity, Server, Database, Cloud, AlertTriangle, 
-  CheckCircle, Clock, Cpu, HardDrive, RefreshCw
+  CheckCircle, Clock, Cpu, HardDrive
 } from 'lucide-react';
 import {
   SERVICES as mockServices, EVENTS as mockEvents, RESOURCE_USAGE, JOBS, DEGRADED_BANNER,
 } from '@/data/adminSampleData';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { Refresh } from '@/components/animate-ui/icons/hugeicons/refresh';
+import { HoverInfo, HoverFacts } from '@/components/ui/motion/HoverInfo';
 
+const SAMPLE_HINT = 'Sample value, not a measurement of the running system.';
 const RESOURCE_ICONS = [<Cpu key="cpu" size={14} />, <HardDrive key="mem" size={14} />, <Database key="disk" size={14} />];
 
 export function SystemHealthPage() {
@@ -45,12 +49,14 @@ export function SystemHealthPage() {
               <Clock size={12} /> Last updated: {lastUpdated}
             </p>
           </div>
-          <button 
-            onClick={handleRefresh}
-            style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
-          >
-            <RefreshCw size={16} className={isRefreshing ? 'spin' : ''} /> {isRefreshing ? 'Refreshing...' : 'Refresh Status'}
-          </button>
+          <AnimateIcon animateOnHover asChild>
+            <button 
+              onClick={handleRefresh}
+              style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
+            >
+              <Refresh size={16} className={isRefreshing ? 'spin' : ''} aria-hidden="true" /> {isRefreshing ? 'Refreshing...' : 'Refresh Status'}
+            </button>
+          </AnimateIcon>
         </div>
 
         {/* Global Status Banner */}
@@ -70,15 +76,19 @@ export function SystemHealthPage() {
             </h2>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               {RESOURCE_USAGE.map((r, i) => ({ ...r, icon: RESOURCE_ICONS[i] })).map((res, i) => (
-                <div key={i}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{res.icon} {res.label}</span>
-                    <span>{res.val}%</span>
+                <HoverInfo key={i} content={
+                  <HoverFacts title={res.label} rows={[['Used', `${res.val}%`], ['Free', `${100 - res.val}%`]]} hint={`Highlighted above 75%. ${SAMPLE_HINT}`} />
+                }>
+                  <div tabIndex={0}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{res.icon} {res.label}</span>
+                      <span>{res.val}%</span>
+                    </div>
+                    <div style={{ width: '100%', height: 6, background: 'var(--bg-workspace)', borderRadius: 999, overflow: 'hidden' }}>
+                      <div style={{ width: `${res.val}%`, height: '100%', background: res.val > 75 ? 'var(--color-warning)' : 'var(--primary)', borderRadius: 999 }} />
+                    </div>
                   </div>
-                  <div style={{ width: '100%', height: 6, background: 'var(--bg-workspace)', borderRadius: 999, overflow: 'hidden' }}>
-                    <div style={{ width: `${res.val}%`, height: '100%', background: res.val > 75 ? 'var(--color-warning)' : 'var(--primary)', borderRadius: 999 }} />
-                  </div>
-                </div>
+                </HoverInfo>
               ))}
             </div>
           </div>
@@ -87,16 +97,20 @@ export function SystemHealthPage() {
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', borderRadius: 12, padding: 20 }}>
             <h2 style={{ fontSize: 15, fontWeight: 700, marginBottom: 16 }}>Analysis Jobs & Telemetry</h2>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-              <div style={{ padding: 12, background: 'var(--bg-workspace)', borderRadius: 8, border: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>Active Jobs</div>
-                <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--primary)', marginTop: 4 }}>{JOBS.active}</div>
-                <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 4 }}>{JOBS.completedToday} Completed today</div>
-              </div>
-              <div style={{ padding: 12, background: 'var(--bg-workspace)', borderRadius: 8, border: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>Telemetry Sources</div>
-                <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--color-safe)', marginTop: 4 }}>{JOBS.telemetrySources}</div>
-                <div style={{ fontSize: 11, color: 'var(--color-safe)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}><CheckCircle size={10} /> All Connected</div>
-              </div>
+              <HoverInfo content={<HoverFacts title="Active Jobs" rows={[['Active', JOBS.active], ['Completed today', JOBS.completedToday]]} hint={SAMPLE_HINT} />}>
+                <div tabIndex={0} style={{ padding: 12, background: 'var(--bg-workspace)', borderRadius: 8, border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>Active Jobs</div>
+                  <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--primary)', marginTop: 4 }}>{JOBS.active}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 4 }}>{JOBS.completedToday} Completed today</div>
+                </div>
+              </HoverInfo>
+              <HoverInfo content={<HoverFacts title="Telemetry Sources" rows={[['Connected', JOBS.telemetrySources]]} hint={SAMPLE_HINT} />}>
+                <div tabIndex={0} style={{ padding: 12, background: 'var(--bg-workspace)', borderRadius: 8, border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>Telemetry Sources</div>
+                  <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--color-safe)', marginTop: 4 }}>{JOBS.telemetrySources}</div>
+                  <div style={{ fontSize: 11, color: 'var(--color-safe)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}><CheckCircle size={10} /> All Connected</div>
+                </div>
+              </HoverInfo>
             </div>
           </div>
         </div>
@@ -104,21 +118,34 @@ export function SystemHealthPage() {
         {/* Services Grid */}
         <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 16, marginTop: 32 }}>Microservices Status</h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16, marginBottom: 32 }}>
-          {mockServices.map((svc, i) => (
-            <div key={i} style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', borderRadius: 12, padding: 16, display: 'flex', alignItems: 'center', gap: 12 }}>
-              <div style={{ width: 40, height: 40, borderRadius: 8, background: 'var(--bg-workspace)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                {svc.type === 'Server' ? <Server size={18} color="var(--text-secondary)" /> : svc.type === 'Database' ? <Database size={18} color="var(--text-secondary)" /> : <Cloud size={18} color="var(--text-secondary)" />}
+          {mockServices.map((svc, i) => {
+            // A hover card only where the event log has something to add about this service.
+            const event = mockEvents.find((e) => e.message.includes(svc.name));
+            const tile = (
+              <div tabIndex={event ? 0 : undefined} style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', borderRadius: 12, padding: 16, display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div style={{ width: 40, height: 40, borderRadius: 8, background: 'var(--bg-workspace)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {svc.type === 'Server' ? <Server size={18} color="var(--text-secondary)" /> : svc.type === 'Database' ? <Database size={18} color="var(--text-secondary)" /> : <Cloud size={18} color="var(--text-secondary)" />}
+                </div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>{svc.name}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{svc.type}</div>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+                  {getStatusIcon(svc.status)}
+                  <span style={{ fontSize: 11, fontWeight: 700, color: getStatusColor(svc.status) }}>{svc.status}</span>
+                </div>
               </div>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>{svc.name}</div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{svc.type}</div>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-                {getStatusIcon(svc.status)}
-                <span style={{ fontSize: 11, fontWeight: 700, color: getStatusColor(svc.status) }}>{svc.status}</span>
-              </div>
-            </div>
-          ))}
+            );
+            return event ? (
+              <HoverInfo key={i} content={
+                <HoverFacts title={svc.name} rows={[['Status', svc.status], ['Last logged event', event.time]]} hint={event.message} />
+              }>
+                {tile}
+              </HoverInfo>
+            ) : (
+              <Fragment key={i}>{tile}</Fragment>
+            );
+          })}
         </div>
 
         {/* Recent Events */}

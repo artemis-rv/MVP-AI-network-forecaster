@@ -1,5 +1,9 @@
 import { useState, useMemo, useEffect, useId } from 'react';
-import { Search, X } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { AutoHeight } from '@animate-ui/react/primitives/effects/auto-height';
+import { Cancel01 } from '@/components/animate-ui/icons/hugeicons/cancel-01';
+import { Search01 } from '@/components/animate-ui/icons/hugeicons/search-01';
+import { HoverFacts, HoverInfo } from '@/components/ui/motion/HoverInfo';
 import { useSimplifiedSimulatorStore } from '@/store/simplifiedSimulatorStore';
 
 interface MitreMatrixTechnique {
@@ -169,7 +173,7 @@ function StatusBadge({ status }: { status: TechniqueStatus }) {
 }
 
 export function MitreMappingView() {
-  const { status: simStatus, attackChain, candidateEdges, projectedPlan } = useSimplifiedSimulatorStore();
+  const { status: simStatus, attackChain, candidateEdges, projectedPlan, snapshotNodes } = useSimplifiedSimulatorStore();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTactic, setSelectedTactic] = useState<string>('ALL');
 
@@ -276,16 +280,24 @@ export function MitreMappingView() {
                 <div className="fs-item-title fs-matrix__tactic">{col.tactic}</div>
                 <div className="fs-matrix__list">
                   {col.techniques.map(tech => {
-                    const status = techniqueStatusMap.get(tech.id)?.status ?? 'monitored';
+                    const info = techniqueStatusMap.get(tech.id);
+                    const status = info?.status ?? 'monitored';
+                    const rows: [string, string][] = [['Status', STATUS_BADGE[status].label]];
+                    if (info?.step !== undefined) rows.push(['Step', String(info.step)]);
+                    // Projected steps carry the host's name, the others its id.
+                    if (info?.target) rows.push(['Target', snapshotNodes.find(n => n.id === info.target)?.name ?? info.target]);
+                    if (info?.confidence !== undefined) rows.push(['Simulated confidence', `${info.confidence}%`]);
                     return (
-                      <div key={tech.id} className={`fs-tech fs-tech--${status}`}>
-                        <div className="fs-tech__top">
-                          <span className="fs-mono">{tech.id}</span>
-                          {status !== 'monitored' && <StatusBadge status={status} />}
+                      <HoverInfo key={tech.id} content={<HoverFacts title={`${tech.id} ${tech.name}`} rows={rows} hint={tech.description} />}>
+                        <div tabIndex={0} className={`fs-tech fs-tech--${status}`}>
+                          <div className="fs-tech__top">
+                            <span className="fs-mono">{tech.id}</span>
+                            {status !== 'monitored' && <StatusBadge status={status} />}
+                          </div>
+                          <div className="fs-item-title">{tech.name}</div>
+                          <div className="fs-meta">Asset: {tech.defaultHost}</div>
                         </div>
-                        <div className="fs-item-title">{tech.name}</div>
-                        <div className="fs-meta">Asset: {tech.defaultHost}</div>
-                      </div>
+                      </HoverInfo>
                     );
                   })}
                 </div>
@@ -301,16 +313,18 @@ export function MitreMappingView() {
           <h3 className="fs-label">Technique details and defensive playbook</h3>
 
           <div className="fs-filters">
-            <div className="fs-search">
-              <Search size={14} aria-hidden="true" />
-              <input
-                type="text"
-                aria-label="Search techniques"
-                placeholder="Search technique or CVE..."
-                value={searchTerm}
-                onChange={e => setSearchTerm(e.target.value)}
-              />
-            </div>
+            <AnimateIcon animateOnHover asChild>
+              <div className="fs-search">
+                <Search01 size={14} aria-hidden="true" />
+                <input
+                  type="text"
+                  aria-label="Search techniques"
+                  placeholder="Search technique or CVE..."
+                  value={searchTerm}
+                  onChange={e => setSearchTerm(e.target.value)}
+                />
+              </div>
+            </AnimateIcon>
 
             <select
               className="fs-select"
@@ -327,47 +341,49 @@ export function MitreMappingView() {
         </div>
 
         {/* Table */}
-        <div className="fs-table-scroll">
-          <table className="fs-table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Technique and tactic</th>
-                <th>Target entity</th>
-                <th>Status</th>
-                <th>Detection telemetry</th>
-                <th>SOC playbook mitigation</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredTechniques.map(tech => (
-                <tr
-                  key={tech.id}
-                  className={tech.status === 'executed' ? 'fs-tr--executed' : undefined}
-                  tabIndex={0}
-                  onClick={() => setSelectedId(tech.id)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setSelectedId(tech.id);
-                    }
-                  }}
-                >
-                  <td className="fs-mono fs-td--strong">{tech.id}</td>
-                  <td>
-                    <div className="fs-item-title">{tech.name}</div>
-                    <div className="fs-meta">{tech.tactic}</div>
-                  </td>
-                  <td>{tech.defaultHost}</td>
-                  <td><StatusBadge status={tech.status} /></td>
-                  <td style={{ maxWidth: 280 }}>{tech.detection}</td>
-                  <td className="fs-td--strong" style={{ maxWidth: 300 }}>{tech.mitigation}</td>
+        <AutoHeight className="fs-table-reveal">
+          <div className="fs-table-scroll">
+            <table className="fs-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Technique and tactic</th>
+                  <th>Target entity</th>
+                  <th>Status</th>
+                  <th>Detection telemetry</th>
+                  <th>SOC playbook mitigation</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {filteredTechniques.length === 0 && <div className="fs-meta fs-empty">No techniques match this filter.</div>}
-        </div>
+              </thead>
+              <tbody>
+                {filteredTechniques.map(tech => (
+                  <tr
+                    key={tech.id}
+                    className={tech.status === 'executed' ? 'fs-tr--executed' : undefined}
+                    tabIndex={0}
+                    onClick={() => setSelectedId(tech.id)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedId(tech.id);
+                      }
+                    }}
+                  >
+                    <td className="fs-mono fs-td--strong">{tech.id}</td>
+                    <td>
+                      <div className="fs-item-title">{tech.name}</div>
+                      <div className="fs-meta">{tech.tactic}</div>
+                    </td>
+                    <td>{tech.defaultHost}</td>
+                    <td><StatusBadge status={tech.status} /></td>
+                    <td style={{ maxWidth: 280 }}>{tech.detection}</td>
+                    <td className="fs-td--strong" style={{ maxWidth: 300 }}>{tech.mitigation}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {filteredTechniques.length === 0 && <div className="fs-meta fs-empty">No techniques match this filter.</div>}
+          </div>
+        </AutoHeight>
       </div>
 
       {/* ── Technique Details Modal ── */}
@@ -386,9 +402,11 @@ export function MitreMappingView() {
                 <h3 className="fs-item-title" id={titleId}>{selectedTechnique.name}</h3>
                 <StatusBadge status={selectedTechnique.status} />
               </div>
-              <button type="button" className="fs-icon-btn" onClick={() => setSelectedId(null)} aria-label="Close technique details" autoFocus>
-                <X size={16} />
-              </button>
+              <AnimateIcon animateOnHover asChild>
+                <button type="button" className="fs-icon-btn" onClick={() => setSelectedId(null)} aria-label="Close technique details" autoFocus>
+                  <Cancel01 size={16} aria-hidden="true" />
+                </button>
+              </AnimateIcon>
             </div>
 
             <div className="fs-modal__body">

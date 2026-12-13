@@ -270,6 +270,9 @@ export function SimplifiedWholeNetworkGraph({
     id: host.id,
     type: 'host',
     position: positions.get(host.id) ?? { x: 0, y: 0 },
+    // Hovering rebuilds these objects. Without a known size React Flow hides every host and drops every
+    // link until it has measured them again, which shows as a blink.
+    measured: { width: BOX, height: BOX },
     // Hosts with a role sit above the others, so their rings and labels are never covered.
     zIndex: host.role && host.role !== 'projected' ? 6 : 5,
     ariaRole: 'group' as const,

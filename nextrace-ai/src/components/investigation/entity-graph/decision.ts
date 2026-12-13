@@ -15,17 +15,17 @@ export const MAX_EXTERNAL = 5;
 
 /** Canvas colours. Host colours are the shared symbol colours (lib/entitySymbols.ts). */
 export const COLORS = {
-  bg: '#0B1120',
+  bg: '#0C0C0C',
   /** The predicted next host, its link, tag and call to action: always yellow. */
   next: SYMBOL_COLOR.next,
   suspicious: SYMBOL_COLOR.suspicious,
   victim: SYMBOL_COLOR.victim,
   internal: SYMBOL_COLOR.internal,
   external: SYMBOL_COLOR.external,
-  neutral: '#94A3B8',
-  path: '#E2E8F0',
-  text: '#F1F5F9',
-  textMuted: '#94A3B8',
+  neutral: '#A3A3A3',
+  path: '#E5E5E5',
+  text: '#F4F4F4',
+  textMuted: '#A3A3A3',
 } as const;
 
 /**

@@ -32,7 +32,7 @@ export interface EntitySymbolGlyphProps {
 }
 
 /** One host symbol as an SVG <g>, centred on (x, y). */
-export function EntitySymbolGlyph({ kind, r, x = 0, y = 0, shape, opacity = 1, selected, showTag, background = '#0B1120', stroke }: EntitySymbolGlyphProps) {
+export function EntitySymbolGlyph({ kind, r, x = 0, y = 0, shape, opacity = 1, selected, showTag, background = '#0C0C0C', stroke }: EntitySymbolGlyphProps) {
   const s = ENTITY_SYMBOLS[kind];
   const line = { stroke: stroke ?? s.color };
   const body = shape ?? s.shape;
@@ -50,7 +50,7 @@ export function EntitySymbolGlyph({ kind, r, x = 0, y = 0, shape, opacity = 1, s
         <circle r={extent * 1.42} fill="none" style={line} strokeWidth={Math.max(1, r * (s.faint ? 0.1 : 0.15))}
           strokeDasharray={`${Math.max(1.5, r * 0.32)} ${Math.max(1.2, r * 0.24)}`} />
       )}
-      {selected && <circle r={extent * 1.62} fill="none" stroke="#E2E8F0" strokeWidth={Math.max(1, r * 0.12)} />}
+      {selected && <circle r={extent * 1.62} fill="none" stroke="#E5E5E5" strokeWidth={Math.max(1, r * 0.12)} />}
       <path d={symbolPath(body, r)} style={{ fill: background }} />
       <path d={symbolPath(body, r)} fill={s.color} fillOpacity={s.fill} style={line}
         strokeWidth={Math.max(1, r * 0.18)} strokeDasharray={s.faint ? `${r * 0.5} ${r * 0.3}` : undefined} strokeLinejoin="round" />
@@ -79,7 +79,7 @@ export function EntitySymbolIcon({ kind, size = 14, title, style }: { kind: Symb
     <svg width={size} height={size} viewBox="-11 -11 22 22" role={title ? 'img' : undefined} aria-hidden={title ? undefined : true}
       style={{ flexShrink: 0, overflow: 'visible', ...style }}>
       {title && <title>{title}</title>}
-      <EntitySymbolGlyph kind={kind} r={s.halo || s.dashedRing ? 5 : 6.5} background="var(--bg-card, #0B1120)" stroke={cardStroke(s.color)} />
+      <EntitySymbolGlyph kind={kind} r={s.halo || s.dashedRing ? 5 : 6.5} background="var(--bg-card, #0C0C0C)" stroke={cardStroke(s.color)} />
     </svg>
   );
 }
@@ -92,9 +92,9 @@ export function EntitySymbolLegend({ kinds = LEGEND_KINDS, onDark = false, style
   return (
     <ul aria-label="Legend" style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexWrap: 'wrap', gap: '4px 12px', ...style }}>
       {kinds.map(k => (
-        <li key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 600, color: onDark ? '#CBD5E1' : 'var(--text-secondary)' }}>
+        <li key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 600, color: onDark ? '#D4D4D4' : 'var(--text-secondary)' }}>
           <svg width={16} height={16} viewBox="-11 -11 22 22" aria-hidden style={{ flexShrink: 0, overflow: 'visible' }}>
-            <EntitySymbolGlyph kind={k} r={ENTITY_SYMBOLS[k].halo || ENTITY_SYMBOLS[k].dashedRing ? 5 : 6.5} background={onDark ? '#0B1120' : 'var(--bg-card, #0B1120)'}
+            <EntitySymbolGlyph kind={k} r={ENTITY_SYMBOLS[k].halo || ENTITY_SYMBOLS[k].dashedRing ? 5 : 6.5} background={onDark ? '#0C0C0C' : 'var(--bg-card, #0C0C0C)'}
               stroke={onDark ? undefined : cardStroke(ENTITY_SYMBOLS[k].color)} />
           </svg>
           {ENTITY_SYMBOLS[k].label}

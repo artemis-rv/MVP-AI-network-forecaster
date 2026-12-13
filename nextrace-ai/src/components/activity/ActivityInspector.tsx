@@ -6,7 +6,10 @@
 // protocol, target, port) with the group while it is active. Payload metadata is the per-packet
 // header summary with numbers normalised to "#"; full payloads are not retained.
 
-import { X, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { Cancel01 } from '@/components/animate-ui/icons/hugeicons/cancel-01';
+import { Search01 } from '@/components/animate-ui/icons/hugeicons/search-01';
 import type { EntityRelationship } from '@/types/historical';
 import { usePublishFocus } from '@/store/assistantFocusStore';
 import {
@@ -62,9 +65,11 @@ export function ActivityInspector({
               {live && <span style={{ fontWeight: 700, color: isActivityActive(a) ? 'var(--text-primary)' : 'var(--text-muted)' }}>· {isActivityActive(a) ? 'ongoing' : 'ended'}</span>}
             </div>
           </div>
-          <button onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', alignSelf: 'flex-start' }}>
-            <X size={20} />
-          </button>
+          <AnimateIcon animateOnHover asChild>
+            <button onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', alignSelf: 'flex-start' }}>
+              <Cancel01 size={20} aria-hidden="true" />
+            </button>
+          </AnimateIcon>
         </div>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -148,10 +153,12 @@ export function ActivityInspector({
           </Block>
 
           {onInvestigate && (
-            <button onClick={() => onInvestigate(a.sources[0])}
-              style={{ padding: '10px', background: 'var(--primary)', color: 'white', border: 'none', borderRadius: 8, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-              <Search size={14} /> Investigate source {a.sources[0]}
-            </button>
+            <AnimateIcon animateOnHover asChild>
+              <button onClick={() => onInvestigate(a.sources[0])}
+                style={{ padding: '10px', background: 'var(--primary)', color: 'white', border: 'none', borderRadius: 8, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                <Search01 size={14} aria-hidden="true" /> Investigate source {a.sources[0]}
+              </button>
+            </AnimateIcon>
           )}
         </div>
       </aside>

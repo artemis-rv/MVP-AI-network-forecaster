@@ -51,8 +51,8 @@ const FIT_PADDING = 70;
 
 const btn = (active = false): React.CSSProperties => ({
   display: 'inline-flex', alignItems: 'center', gap: 4, height: 26, padding: '0 8px', borderRadius: 6, fontSize: 11,
-  border: `1px solid ${active ? '#38bdf8' : '#334155'}`, background: active ? 'rgba(56,189,248,0.15)' : 'rgba(15,23,42,0.85)',
-  color: active ? '#e0f2fe' : '#cbd5e1', cursor: 'pointer', whiteSpace: 'nowrap',
+  border: `1px solid ${active ? '#38bdf8' : '#363636'}`, background: active ? 'rgba(56,189,248,0.15)' : 'rgba(18,18,18,0.85)',
+  color: active ? '#e0f2fe' : '#d4d4d4', cursor: 'pointer', whiteSpace: 'nowrap',
 });
 
 export default function EntityGraph3D({ nodes, edges, running, focusIp, onNodeSelect, roles, riskByIp, overlays, toolbarExtra }: EntityGraph3DProps) {
@@ -468,12 +468,12 @@ export default function EntityGraph3D({ nodes, edges, running, focusIp, onNodeSe
       aria-label="3D network entity graph"
       onPointerMove={onPointerMove}
       onPointerLeave={() => setHover(null)}
-      style={{ flex: 1, minHeight: 260, position: 'relative', overflow: 'hidden', borderRadius: fullscreen ? 0 : 12, border: '1px solid #1e293b', background: CANVAS_BG }}
+      style={{ flex: 1, minHeight: 260, position: 'relative', overflow: 'hidden', borderRadius: fullscreen ? 0 : 12, border: '1px solid #212121', background: CANVAS_BG }}
     >
       {!hasEntities && (
         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 8 }}>
-          <Radio size={28} color="#475569" />
-          <span style={{ fontSize: 12, color: '#94a3b8' }}>
+          <Radio size={28} color="#4d4d4d" />
+          <span style={{ fontSize: 12, color: '#a3a3a3' }}>
             {running ? 'Entities will appear as traffic is observed…' : 'Start a session to discover network entities.'}
           </span>
         </div>
@@ -528,16 +528,16 @@ export default function EntityGraph3D({ nodes, edges, running, focusIp, onNodeSe
               placeholder="Find IP or host…"
               aria-label="Search entities by IP or label"
               maxLength={64}
-              style={{ background: 'transparent', border: 'none', outline: 'none', color: '#e2e8f0', fontSize: 11, width: 130 }}
+              style={{ background: 'transparent', border: 'none', outline: 'none', color: '#e5e5e5', fontSize: 11, width: 130 }}
             />
           </div>
           {matches.length > 0 && (
-            <div role="listbox" style={{ position: 'absolute', top: 30, left: 0, width: 240, background: '#0f172a', border: '1px solid #334155', borderRadius: 8, padding: 4, zIndex: 20 }}>
+            <div role="listbox" style={{ position: 'absolute', top: 30, left: 0, width: 240, background: '#121212', border: '1px solid #363636', borderRadius: 8, padding: 4, zIndex: 20 }}>
               {matches.map(m => (
                 <button key={m.id} type="button" role="option" aria-selected={false} onClick={() => { selectEntity(m.id); setQuery(''); }}
-                  style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 6, padding: '4px 6px', fontSize: 11, background: 'transparent', border: 'none', color: '#cbd5e1', cursor: 'pointer', textAlign: 'left' }}>
+                  style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 6, padding: '4px 6px', fontSize: 11, background: 'transparent', border: 'none', color: '#d4d4d4', cursor: 'pointer', textAlign: 'left' }}>
                   <span style={{ fontFamily: 'var(--font-mono)' }}>{m.ip}</span>
-                  <span style={{ color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 110 }}>{m.label}</span>
+                  <span style={{ color: '#757575', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 110 }}>{m.label}</span>
                 </button>
               ))}
             </div>
@@ -578,7 +578,7 @@ export default function EntityGraph3D({ nodes, edges, running, focusIp, onNodeSe
       </div>
 
       {/* Status line */}
-      <div data-graph-chrome style={{ position: 'absolute', left: 10, bottom: 10, fontSize: 10, color: '#64748b', zIndex: 10, pointerEvents: 'none' }}>
+      <div data-graph-chrome style={{ position: 'absolute', left: 10, bottom: 10, fontSize: 10, color: '#757575', zIndex: 10, pointerEvents: 'none' }}>
         {model.entities.length} hosts · {model.edges.length} links · {clusterCount} logical group{clusterCount === 1 ? '' : 's'}
         {nodeCount !== model.entities.length && ` · ${nodeCount} shown`}
         {(model.dropped.nodes > 0 || model.dropped.edges > 0) && ` · ${model.dropped.nodes + model.dropped.edges} malformed record(s) skipped`}
@@ -587,7 +587,7 @@ export default function EntityGraph3D({ nodes, edges, running, focusIp, onNodeSe
 
       {/* Legend (opened from the toolbar; compact, closes on demand so it never hides the graph) */}
       {legendOpen && (
-        <div data-graph-chrome role="dialog" aria-label="Graph legend" style={{ position: 'absolute', top: 44, right: 10, zIndex: 12, background: 'rgba(15,23,42,0.94)', border: '1px solid #1e293b', borderRadius: 8, padding: '8px 10px', color: '#cbd5e1', fontSize: 10, width: 236, display: 'grid', gap: 6 }}>
+        <div data-graph-chrome role="dialog" aria-label="Graph legend" style={{ position: 'absolute', top: 44, right: 10, zIndex: 12, background: 'rgba(18,18,18,0.94)', border: '1px solid #212121', borderRadius: 8, padding: '8px 10px', color: '#d4d4d4', fontSize: 10, width: 236, display: 'grid', gap: 6 }}>
           <LegendSection title="Forecast path (only coloured traffic)">
             <LegendRow swatch={<span style={{ color: ROLE_COLOR.suspicious, fontSize: 12, lineHeight: 1 }}>✸</span>} label={ROLE_LABEL.suspicious} hint="red device + spiked marker" />
             <LegendRow swatch={<span style={{ color: ROLE_COLOR.victim, fontSize: 12, lineHeight: 1 }}>◎</span>} label={ROLE_LABEL.victim} hint="orange device + target" />
@@ -600,24 +600,24 @@ export default function EntityGraph3D({ nodes, edges, running, focusIp, onNodeSe
             {([['workstation', 'laptop'], ['server', 'rack'], ['infrastructure', 'disc + antennas'], ['external', 'globe'], ['unknown', 'sphere'], ['cluster', 'large sphere']] as const).map(([k, shape]) => (
               <LegendRow key={k} swatch={<span style={{ width: 9, height: 9, borderRadius: 2, background: KIND_COLOR[k] }} />} label={KIND_LABEL[k]} hint={shape} />
             ))}
-            <span style={{ color: '#64748b', lineHeight: 1.35 }}>Hover a host for its role, kind, findings and traffic.</span>
+            <span style={{ color: '#757575', lineHeight: 1.35 }}>Hover a host for its role, kind, findings and traffic.</span>
           </LegendSection>
           <LegendSection title="Logical groups">
             {(['internal', 'external', 'unknown'] as const).map(z => (
-              <LegendRow key={z} swatch={<span style={{ width: 10, height: 10, borderRadius: 99, border: '1px dashed #64748b' }} />}
+              <LegendRow key={z} swatch={<span style={{ width: 10, height: 10, borderRadius: 99, border: '1px dashed #757575' }} />}
                 label={z === 'internal' ? 'Internal /24 prefix' : z === 'external' ? 'External (internet)' : 'Unknown'} />
             ))}
-            <span style={{ color: '#64748b', lineHeight: 1.35 }}>Grouped by address prefix — not verified subnets or physical topology.</span>
+            <span style={{ color: '#757575', lineHeight: 1.35 }}>Grouped by address prefix — not verified subnets or physical topology.</span>
           </LegendSection>
         </div>
       )}
 
       {/* Tooltip */}
-      <div ref={tipRef} aria-hidden style={{ position: 'absolute', top: 0, left: 0, pointerEvents: 'none', zIndex: 13, display: hover ? 'block' : 'none', background: 'rgba(2,6,23,0.92)', border: '1px solid #334155', borderRadius: 6, padding: '5px 8px', fontSize: 11, color: '#e2e8f0', maxWidth: 260 }}>
+      <div ref={tipRef} aria-hidden style={{ position: 'absolute', top: 0, left: 0, pointerEvents: 'none', zIndex: 13, display: hover ? 'block' : 'none', background: 'rgba(5,5,5,0.92)', border: '1px solid #363636', borderRadius: 6, padding: '5px 8px', fontSize: 11, color: '#e5e5e5', maxWidth: 260 }}>
         {hover?.kind === 'node' && (
           <>
             <div style={{ fontWeight: 700, fontFamily: hover.node.entity ? 'var(--font-mono)' : undefined }}>{hover.node.entity?.ip ?? hover.node.label}</div>
-            <div style={{ color: '#94a3b8' }}>
+            <div style={{ color: '#a3a3a3' }}>
               {hover.node.entity ? `${hover.node.entity.label || KIND_LABEL[hover.node.kind]}` : `${hover.node.memberCount} hosts · click for details`}
             </div>
           </>
@@ -625,7 +625,7 @@ export default function EntityGraph3D({ nodes, edges, running, focusIp, onNodeSe
         {hover?.kind === 'link' && (
           <>
             <div style={{ fontWeight: 700 }}>{hover.link.kind === 'observed' ? hover.link.protocols.join(', ') : EDGE_LABEL[hover.link.kind]}</div>
-            <div style={{ color: '#94a3b8' }}>
+            <div style={{ color: '#a3a3a3' }}>
               {hover.link.kind === 'observed'
                 ? `${hover.link.packetCount.toLocaleString()} packets${hover.link.suspicious ? ' · suspicious' : ''}${hover.link.edgeIds.length > 1 ? ` · ${hover.link.edgeIds.length} flows` : ''}`
                 : hover.link.note ?? ''}
@@ -651,7 +651,7 @@ export default function EntityGraph3D({ nodes, edges, running, focusIp, onNodeSe
 function LegendSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div style={{ display: 'grid', gap: 3 }}>
-      <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase', color: '#64748b' }}>{title}</span>
+      <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase', color: '#757575' }}>{title}</span>
       {children}
     </div>
   );
@@ -661,7 +661,7 @@ function LegendRow({ swatch, label, hint }: { swatch: ReactNode; label: string; 
   return (
     <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
       <span style={{ width: 16, display: 'inline-flex', justifyContent: 'center' }}>{swatch}</span>
-      {label}{hint && <span style={{ color: '#64748b' }}>({hint})</span>}
+      {label}{hint && <span style={{ color: '#757575' }}>({hint})</span>}
     </span>
   );
 }

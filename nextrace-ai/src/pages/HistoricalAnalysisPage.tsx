@@ -5,7 +5,11 @@
 
 import { useState, useRef, useMemo, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, Play, RefreshCw, Upload, UploadCloud } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Upload, UploadCloud } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { ArrowLeft01 } from '@/components/animate-ui/icons/hugeicons/arrow-left-01';
+import { Play } from '@/components/animate-ui/icons/hugeicons/play';
+import { Refresh } from '@/components/animate-ui/icons/hugeicons/refresh';
 import { useHistoricalStore } from '@/store/historicalStore';
 import { useFindingsStore } from '@/store/findingsStore';
 import type { HistoricalResult, EvidenceIntegrity } from '@/types/historical';
@@ -61,9 +65,11 @@ export function HistoricalAnalysisPage() {
       <header className="hpa-header">
         <div className="hpa-heading">
           {(view === 'processing' || view === 'error') && (
-            <button type="button" className="hpa-btn hpa-btn-icon" onClick={clearJob} title="Back to Upload" aria-label="Back to Upload">
-              <ArrowLeft size={16} />
-            </button>
+            <AnimateIcon animateOnHover asChild>
+              <button type="button" className="hpa-btn hpa-btn-icon" onClick={clearJob} title="Back to Upload" aria-label="Back to Upload">
+                <ArrowLeft01 size={16} aria-hidden="true" />
+              </button>
+            </AnimateIcon>
           )}
           <div>
             <h1>Historical PCAP Analysis</h1>
@@ -83,9 +89,11 @@ export function HistoricalAnalysisPage() {
           </div>
         </div>
         {view === 'result' && (
-          <button type="button" className="hpa-btn" onClick={clearJob}>
-            <RefreshCw size={14} aria-hidden /> New Analysis
-          </button>
+          <AnimateIcon animateOnHover asChild>
+            <button type="button" className="hpa-btn" onClick={clearJob}>
+              <Refresh size={14} aria-hidden="true" /> New Analysis
+            </button>
+          </AnimateIcon>
         )}
       </header>
 
@@ -179,9 +187,11 @@ function UploadView({ onUpload, onDemo }: { onUpload: (f: File) => void; onDemo:
         <button type="button" className="hpa-btn hpa-btn-primary" onClick={() => selectedFile && onUpload(selectedFile)} disabled={!selectedFile || !!fileError}>
           <Upload size={15} aria-hidden /> Analyze PCAP
         </button>
-        <button type="button" className="hpa-btn" onClick={onDemo}>
-          <Play size={15} aria-hidden /> Load Demo PCAP
-        </button>
+        <AnimateIcon animateOnHover asChild>
+          <button type="button" className="hpa-btn" onClick={onDemo}>
+            <Play size={15} aria-hidden="true" /> Load Demo PCAP
+          </button>
+        </AnimateIcon>
       </div>
 
       <div className="hpa-card hpa-note-box">
@@ -235,9 +245,11 @@ function ErrorView({ error, onReset }: { error: string | null; onReset: () => vo
         <AlertCircle size={16} aria-hidden />
         {error ?? 'An unknown error occurred during processing.'}
       </div>
-      <button type="button" className="hpa-btn" onClick={onReset}>
-        <RefreshCw size={14} aria-hidden /> Try Again
-      </button>
+      <AnimateIcon animateOnHover asChild>
+        <button type="button" className="hpa-btn" onClick={onReset}>
+          <Refresh size={14} aria-hidden="true" /> Try Again
+        </button>
+      </AnimateIcon>
     </div>
   );
 }
@@ -267,6 +279,7 @@ function ResultView({ result, jobId, filename, isDemo, integrity }: {
   const [jump, setJump] = useState<{ id: string; key: string | number; block: ScrollLogicalPosition } | null>(null);
   const [entityIp, setEntityIp] = useState<string | null>(null);
   const [hostsOpen, setHostsOpen] = useState(false);
+  const [hostReveal, setHostReveal] = useState<{ ip: string; key: number } | null>(null);
   const [allIndicators, setAllIndicators] = useState(false);
   usePublishFocus('hostIp', entityIp);
   const inspected = inspectId ? activities.find(a => a.id === inspectId) ?? null : null;
@@ -281,13 +294,13 @@ function ResultView({ result, jobId, filename, isDemo, integrity }: {
     setInspectId(focus.id);
   }
 
-  // Scroll after any panel opened by the same click has finished expanding (200ms).
+  // Scroll after any panel opened by the same click has finished expanding (350ms).
   useEffect(() => {
     if (!jump) return;
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const timer = setTimeout(() => {
       document.getElementById(jump.id)?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: jump.block });
-    }, 220);
+    }, 380);
     return () => clearTimeout(timer);
   }, [jump]);
 
@@ -297,6 +310,7 @@ function ResultView({ result, jobId, filename, isDemo, integrity }: {
 
   const showHost = useCallback((ip: string) => {
     setEntityIp(ip);
+    setHostReveal({ ip, key: Date.now() });
     setHostsOpen(true);
     setJump({ id: HOSTS_ID, key: Date.now(), block: 'center' });
   }, []);
@@ -369,6 +383,7 @@ function ResultView({ result, jobId, filename, isDemo, integrity }: {
         entities={entities}
         relationships={suspiciousRels}
         selectedIp={entityIp ?? entities[0]?.ip ?? null}
+        reveal={hostReveal}
         hostsOpen={hostsOpen}
         onHostsOpenChange={setHostsOpen}
         onPickHost={pickHost}

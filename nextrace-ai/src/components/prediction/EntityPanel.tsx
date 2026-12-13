@@ -2,14 +2,21 @@
 // packets in the raw stream), the IPs it communicated with and, for the organisation's own hosts,
 // a "Vulnerabilities and details" drop-down (asset record + what the traffic shows).
 
-import { useId, useMemo, useState } from 'react';
-import { X, Sparkles, FileText, MousePointerClick, ArrowRight, ArrowLeft, ArrowLeftRight, ChevronDown, ChevronRight } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { FileText, MousePointerClick, ArrowRight, ArrowLeft, ArrowLeftRight } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { Root as Collapsible, CollapsibleTrigger, CollapsibleContent } from '@animate-ui/react/primitives/radix-ui/collapsible';
+import { ArrowDown01 } from '@/components/animate-ui/icons/hugeicons/arrow-down-01';
+import { Cancel01 } from '@/components/animate-ui/icons/hugeicons/cancel-01';
+import { Sparkles } from '@/components/animate-ui/icons/hugeicons/sparkles';
+import { HoverFacts, HoverInfo } from '@/components/ui/motion/HoverInfo';
 import { useLiveStore } from '@/store/liveStore';
 import { useInvestigationStore } from '@/store/investigationStore';
 import { significantActivities, type GroupedActivity } from '@/lib/activityGrouping';
 import { severityTone, toneColor, worstTone, type Tone } from '@/lib/riskTone';
 import { inventoryRecord, ipInCidr, isOrganisationHost, observedServicePorts, organisationNetwork } from '@/lib/assetInventory';
 import { ROLE_STYLE, activityPortLabel, roleStyle, type AttackRoles, type HostRole } from './attackRoles';
+import './prediction.css';
 
 interface Peer { ip: string; out: number; in: number; suspicious: boolean }
 
@@ -29,7 +36,6 @@ export function EntityPanel({ entityIp, roles, nextTone, activeActivityId, onSel
   const { findings, showFindingCard } = useInvestigationStore();
   // Closed by default; stays open while the analyst clicks from host to host.
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const detailsId = useId();
   const replay = session?.replay;
   const record = entityIp ? inventoryRecord(entityIp, replay?.hosts) : null;
 
@@ -107,9 +113,9 @@ export function EntityPanel({ entityIp, roles, nextTone, activeActivityId, onSel
             </div>
             {subtitle && <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{subtitle}</div>}
           </div>
-          <IconBtn title="Generate findings" onClick={onGenerateFindings}><Sparkles size={12} /></IconBtn>
+          <IconBtn title="Generate findings" onClick={onGenerateFindings}><Sparkles size={12} aria-hidden="true" /></IconBtn>
           <IconBtn title="Entity report" onClick={onEntityReport}><FileText size={12} /></IconBtn>
-          <IconBtn title="Clear selection" onClick={onClear}><X size={12} /></IconBtn>
+          <IconBtn title="Clear selection" onClick={onClear}><Cancel01 size={12} aria-hidden="true" /></IconBtn>
         </div>
 
         {/* Activities found */}
@@ -123,8 +129,17 @@ export function EntityPanel({ entityIp, roles, nextTone, activeActivityId, onSel
               const outbound = a.sources.includes(entityIp);
               const tone = severityTone(a.severity);
               return (
-                <button key={a.id} type="button" onClick={() => onSelectActivity(a)}
-                  title={`${a.reason}\nClick to highlight its packets in the raw stream`}
+                <HoverInfo key={a.id} content={
+                  <HoverFacts title={`${a.label} (${a.id})`} rows={[
+                    ['Severity', a.severity],
+                    ['Direction', outbound ? 'Initiated by this host' : 'Targeting this host'],
+                    ['Ports', activityPortLabel(a)],
+                    ['Events', a.eventCount.toLocaleString()],
+                    ['First seen', clock(a.firstSeen)],
+                    ['Last seen', clock(a.lastSeen)],
+                  ]} hint={<>{a.reason}<br />Click to highlight its packets in the raw stream.</>} />
+                }>
+                <button type="button" onClick={() => onSelectActivity(a)}
                   style={{
                     display: 'flex', alignItems: 'center', gap: 6, width: '100%', textAlign: 'left', cursor: 'pointer',
                     padding: '6px 8px', borderRadius: 6, fontSize: 11,
@@ -132,7 +147,7 @@ export function EntityPanel({ entityIp, roles, nextTone, activeActivityId, onSel
                     // Mixed over the card, not the tinted box behind it, so the label colours keep their contrast.
                     background: active ? `color-mix(in srgb, ${toneColor(tone)} 6%, var(--bg-card))` : 'var(--bg-card)',
                   }}>
-                  <span title={outbound ? 'Initiated by this host' : 'Targeting this host'} style={{ display: 'inline-flex', color: toneColor(tone), flexShrink: 0 }}>
+                  <span aria-label={outbound ? 'Initiated by this host' : 'Targeting this host'} role="img" style={{ display: 'inline-flex', color: toneColor(tone), flexShrink: 0 }}>
                     {outbound ? <ArrowRight size={11} /> : <ArrowLeft size={11} />}
                   </span>
                   <span style={{ fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.label}</span>
@@ -141,6 +156,7 @@ export function EntityPanel({ entityIp, roles, nextTone, activeActivityId, onSel
                   </span>
                   <span style={{ fontSize: 9, fontWeight: 800, color: toneColor(tone), flexShrink: 0 }}>{a.severity}</span>
                 </button>
+                </HoverInfo>
               );
             })}
           </div>
@@ -157,7 +173,14 @@ export function EntityPanel({ entityIp, roles, nextTone, activeActivityId, onSel
               // A suspicious peer has no severity of its own: it takes that of the activities it shares with this host.
               const peerTone = worstTone(entityActivities.filter(a => a.sources.includes(p.ip) || a.targets.includes(p.ip)).map(a => a.severity));
               return (
-                <button key={p.ip} type="button" onClick={() => onSelectIp(p.ip)} title={p.suspicious ? `Open ${p.ip} (suspicious traffic)` : `Open ${p.ip}`}
+                <HoverInfo key={p.ip} content={
+                  <HoverFacts title={p.ip} rows={[
+                    ['Sent by this host', `${p.out.toLocaleString()} pkts`],
+                    ['Received', `${p.in.toLocaleString()} pkts`],
+                    ['Traffic', p.suspicious ? 'Includes suspicious' : 'No suspicious packets seen'],
+                  ]} hint="Click to open this host." />
+                }>
+                <button type="button" onClick={() => onSelectIp(p.ip)}
                   style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', padding: '4px 2px', fontSize: 11, background: 'none', border: 'none', borderBottom: '1px solid var(--border-subtle)', cursor: 'pointer', textAlign: 'left' }}>
                   <span style={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, background: peerRole ? roleStyle(peerRole, nextTone).color
                     : liveNodes.some(n => n.ip === p.ip && n.type === 'suspicious') ? ROLE_STYLE.suspicious.color : '#3b82f6' }} />
@@ -168,6 +191,7 @@ export function EntityPanel({ entityIp, roles, nextTone, activeActivityId, onSel
                     {(p.out + p.in).toLocaleString()} pkts
                   </span>
                 </button>
+                </HoverInfo>
               );
             })}
           </div>
@@ -176,15 +200,15 @@ export function EntityPanel({ entityIp, roles, nextTone, activeActivityId, onSel
         {/* Vulnerabilities and details: organisation-owned hosts only (rule in lib/assetInventory). */}
         {showDetails && (
           <div style={{ marginTop: 12, borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
-            <button type="button" aria-expanded={detailsOpen} aria-controls={detailsId} onClick={() => setDetailsOpen(v => !v)}
-              style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', padding: '2px 0', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
-              <span style={{ ...sectionLabel, marginBottom: 0 }}>Vulnerabilities and details</span>
-              <span style={{ marginLeft: 'auto', display: 'inline-flex', color: 'var(--text-muted)' }}>
-                {detailsOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-              </span>
-            </button>
-            {detailsOpen && (
-              <div id={detailsId} style={{ marginTop: 8 }}>
+            <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
+            <AnimateIcon animateOnHover asChild>
+              <CollapsibleTrigger type="button" className="ep-details__trigger">
+                <span style={{ ...sectionLabel, marginBottom: 0 }}>Vulnerabilities and details</span>
+                <ArrowDown01 className="ep-details__chevron" size={13} aria-hidden="true" />
+              </CollapsibleTrigger>
+            </AnimateIcon>
+            <CollapsibleContent>
+              <div style={{ paddingTop: 8 }}>
                 <dl style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', gap: '4px 10px', margin: '0 0 10px', fontSize: 11 }}>
                   <Kv label="Hostname" value={record?.hostname ?? 'No record'} muted={!record?.hostname} />
                   <Kv label="Role" value={record ? record.role : 'No record'} muted={!record} />
@@ -227,7 +251,8 @@ export function EntityPanel({ entityIp, roles, nextTone, activeActivityId, onSel
                   {' '}Ports are from packets seen in this session.
                 </div>
               </div>
-            )}
+            </CollapsibleContent>
+            </Collapsible>
           </div>
         )}
       </div>
@@ -258,10 +283,12 @@ export function EntityPanel({ entityIp, roles, nextTone, activeActivityId, onSel
 
 function IconBtn({ title, onClick, children }: { title: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" onClick={onClick} title={title} aria-label={title}
-      style={{ flexShrink: 0, display: 'flex', padding: 5, borderRadius: 6, border: '1px solid var(--border-subtle)', background: 'var(--bg-card)', color: 'var(--text-muted)', cursor: 'pointer' }}>
-      {children}
-    </button>
+    <AnimateIcon animateOnHover asChild>
+      <button type="button" onClick={onClick} title={title} aria-label={title}
+        style={{ flexShrink: 0, display: 'flex', padding: 5, borderRadius: 6, border: '1px solid var(--border-subtle)', background: 'var(--bg-card)', color: 'var(--text-muted)', cursor: 'pointer' }}>
+        {children}
+      </button>
+    </AnimateIcon>
   );
 }
 
@@ -273,6 +300,8 @@ function Kv({ label, value, muted = false }: { label: string; value: string; mut
     </>
   );
 }
+
+const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour12: false });
 
 const chipStyle: React.CSSProperties = {
   fontSize: 10, fontFamily: 'var(--font-mono)', fontWeight: 700, padding: '1px 7px', borderRadius: 999,

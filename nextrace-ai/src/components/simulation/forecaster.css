@@ -9,15 +9,15 @@
 ═══════════════════════════════════════════════════════════════════ */
 
 .forecaster-sim {
-  --fs-bg-page: #F8FAFC;
-  --fs-bg-card: #FFFFFF;
-  --fs-bg-elevated: #FFFFFF;
-  --fs-bg-inset: #F1F5F9;
-  --fs-border-subtle: #E2E8F0;
-  --fs-border-strong: #CBD5E1;
+  --fs-bg-page: var(--bg-workspace);
+  --fs-bg-card: var(--bg-card);
+  --fs-bg-elevated: var(--bg-card);
+  --fs-bg-inset: #eef4fd;
+  --fs-border-subtle: #d5e2f6;
+  --fs-border-strong: #bdd0ee;
   --fs-text-primary: #0F172A;
   --fs-text-secondary: #475569;
-  --fs-text-tertiary: #64748B;
+  --fs-text-tertiary: var(--text-muted);
   /* Severity and score colours come from the shared risk tones (index.css). */
   --fs-critical: var(--risk-critical);
   --fs-critical-bg: var(--risk-critical-bg);
@@ -47,30 +47,28 @@
 
 [data-theme="dark"] .forecaster-sim {
   color-scheme: dark;
-  --fs-bg-page: #0B1120;
-  --fs-bg-card: #111827;
-  --fs-bg-elevated: #1E293B;
-  --fs-bg-inset: #1E293B;
-  --fs-border-subtle: #1E293B;
-  --fs-border-strong: #334155;
-  --fs-text-primary: #F1F5F9;
-  --fs-text-secondary: #94A3B8;
-  /* #64748B is below 4.5:1 on the dark card, so meta text uses the secondary value. */
-  --fs-text-tertiary: #94A3B8;
+  --fs-bg-page: #0C0C0C;
+  --fs-bg-card: #151515;
+  --fs-bg-elevated: #212121;
+  --fs-bg-inset: #212121;
+  --fs-border-subtle: #303030;
+  --fs-border-strong: #454545;
+  --fs-text-primary: #F4F4F4;
+  --fs-text-secondary: #A3A3A3;
+  /* #757575 is below 4.5:1 on the dark card, so meta text uses the secondary value. */
+  --fs-text-tertiary: #A3A3A3;
   --fs-open: #FBBF24;
   --fs-open-bg: #422006;
   --fs-future: #A78BFA;
   --fs-future-bg: #2E1065;
-  --fs-baseline: #64748B;
-  --fs-on-future: #0B1120;
-  --fs-on-warm: #0B1120;
+  --fs-baseline: #757575;
+  --fs-on-future: #0C0C0C;
+  --fs-on-warm: #0C0C0C;
   --fs-shadow-card: none;
   --fs-shadow-modal: 0 16px 40px rgba(0, 0, 0, 0.5);
-  --fs-backdrop: rgba(2, 6, 23, 0.65);
+  --fs-backdrop: rgba(5, 5, 5, 0.65);
 }
 
-.app-content:has(> .forecaster-sim) { background: #F8FAFC; }
-[data-theme="dark"] .app-content:has(> .forecaster-sim) { background: #0B1120; }
 
 /* The app transitions colours on every element; only the motion listed below is kept here. */
 .forecaster-sim,
@@ -140,7 +138,7 @@
   background: transparent; color: var(--fs-text-secondary); font-size: 12.5px; font-weight: 550; cursor: pointer;
 }
 .fs-tab:hover { color: var(--fs-text-primary); background: var(--fs-bg-inset); }
-.fs-tab[aria-selected="true"] { background: var(--fs-text-primary); color: var(--fs-bg-card); }
+.fs-tab[data-state="active"] { background: var(--fs-text-primary); color: var(--fs-bg-card); }
 
 /* ── Layout ───────────────────────────────────────────────────────── */
 .fs-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -180,12 +178,8 @@
   color: var(--fs-text-secondary); border-radius: 8px;
 }
 .fs-disclosure__toggle:hover { background: var(--fs-bg-inset); }
-.forecaster-sim .fs-disclosure__body {
-  display: grid; grid-template-rows: 0fr; visibility: hidden;
-  transition: grid-template-rows 0.2s ease, visibility 0.2s;
-}
-.forecaster-sim .fs-disclosure__body--open { grid-template-rows: 1fr; visibility: visible; }
-.fs-disclosure__clip { min-height: 0; overflow: hidden; }
+.forecaster-sim .fs-disclosure__chevron { flex-shrink: 0; transition: transform 0.2s ease; }
+.fs-disclosure__toggle[data-state="closed"] .fs-disclosure__chevron { transform: rotate(-90deg); }
 .fs-disclosure__content { padding: 4px 16px 16px; }
 
 .fs-chain { list-style: none; display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; }
@@ -211,15 +205,15 @@
 .fs-swatch--baseline { border-top-width: 2px; }
 /* The canvas takes what is left after the top bar, header, legend and the defensive action. */
 /* Same dark canvas as the Attack Prediction entity graph, in both themes. */
-.fs-graph__canvas { height: clamp(340px, calc(100vh - 376px), 760px); background: #0B1120; }
+.fs-graph__canvas { height: clamp(340px, calc(100vh - 376px), 760px); background: #0C0C0C; }
 
 .forecaster-sim .react-flow {
-  --xy-background-color: #0B1120;
-  --xy-controls-button-background-color: #131B2E;
-  --xy-controls-button-background-color-hover: #1E293B;
-  --xy-controls-button-color: #E2E8F0;
-  --xy-controls-button-color-hover: #F8FAFC;
-  --xy-controls-button-border-color: #334155;
+  --xy-background-color: #0C0C0C;
+  --xy-controls-button-background-color: #181818;
+  --xy-controls-button-background-color-hover: #212121;
+  --xy-controls-button-color: #E5E5E5;
+  --xy-controls-button-color-hover: #FAFAFA;
+  --xy-controls-button-border-color: #363636;
   --xy-controls-box-shadow: var(--fs-shadow-card);
   --xy-node-boxshadow-selected: none;
 }
@@ -231,7 +225,7 @@
 
 /* Hosts: the shared symbols on the dark canvas, like the entity graph's 2D view (colours set inline). */
 .forecaster-sim .fs-host { position: relative; cursor: pointer; border-radius: 50%; transition: opacity 0.15s ease; }
-.forecaster-sim .fs-host:focus-visible { outline: 2px solid #E2E8F0; outline-offset: 4px; }
+.forecaster-sim .fs-host:focus-visible { outline: 2px solid #E5E5E5; outline-offset: 4px; }
 .forecaster-sim .fs-host__handle {
   top: 50%; left: 50%; transform: translate(-50%, -50%); opacity: 0;
   width: 1px; height: 1px; min-width: 1px; min-height: 1px; border: none; pointer-events: none;
@@ -284,7 +278,7 @@
 .fs-primary__top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .fs-primary__context { color: var(--fs-text-secondary); font-size: 13.5px; }
 .fs-primary__context strong { font-weight: 600; }
-.fs-primary__action { font-size: 22px; font-weight: 600; line-height: 1.35; color: var(--fs-text-primary); max-width: 72ch; }
+.fs-primary__action { font-size: 17px; font-weight: 600; line-height: 1.4; color: var(--fs-text-primary); max-width: 72ch; }
 .fs-primary__buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fs-primary__buttons .fs-btn--lg { padding-block: 8px; }
 
@@ -357,7 +351,8 @@
   font-size: 12.5px; font-weight: 550; padding: 7px 10px; border-radius: 6px; cursor: pointer;
   border: 1px solid var(--fs-border-strong); background: var(--fs-bg-card); color: var(--fs-text-primary);
 }
-.fs-table-scroll { overflow: auto; max-height: 420px; margin-top: 12px; border: 1px solid var(--fs-border-subtle); border-radius: 6px; }
+.fs-table-reveal { margin-top: 12px; }
+.fs-table-scroll { overflow: auto; max-height: 420px; border: 1px solid var(--fs-border-subtle); border-radius: 6px; }
 .fs-table { width: 100%; min-width: 860px; border-collapse: collapse; }
 .fs-table th {
   position: sticky; top: 0; z-index: 1; padding: 9px 12px; text-align: left; white-space: nowrap;
@@ -403,7 +398,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .forecaster-sim .fs-progress__fill,
-  .forecaster-sim .fs-disclosure__body,
+  .forecaster-sim .fs-disclosure__chevron,
   .forecaster-sim .fs-host,
   .forecaster-sim .fs-host__symbol { transition: none; }
   .forecaster-sim .fs-host:hover .fs-host__symbol { transform: none; }

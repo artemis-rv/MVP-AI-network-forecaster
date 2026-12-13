@@ -3,6 +3,7 @@
 // forecast, or not observed. Used on Attack Prediction, Historical analysis and in reports.
 
 import { SEVERITY_STYLE } from '@/components/activity/severity';
+import { HoverInfo, HoverFacts } from '@/components/ui/motion/HoverInfo';
 import type { AlertSeverity } from '@/types/alert';
 
 export interface StageMapItem {
@@ -30,10 +31,23 @@ export function StageMap({ items, onSelectActivity, compact }: {
         const predicted = m.status === 'predicted';
         const color = observed && m.severity ? SEVERITY_STYLE[m.severity].color : predicted ? 'var(--text-secondary)' : 'var(--text-muted)';
         return (
-          <div
+          <HoverInfo
             key={m.stage}
+            content={
+              <HoverFacts
+                title={m.stage}
+                rows={[
+                  ['Status', observed ? 'Observed' : predicted ? 'Predicted' : 'Not seen'],
+                  ...(m.severity ? [['Severity', m.severity] as [string, string]] : []),
+                  ...(m.first_seen ? [['First seen', m.first_seen] as [string, string]] : []),
+                  ...(m.activities.length > 0 ? [['Activities', m.activities.join(', ')] as [string, string]] : []),
+                ]}
+                hint={m.summary || undefined}
+              />
+            }
+          >
+          <div
             role="listitem"
-            title={m.summary}
             style={{
               position: 'relative', minWidth: 96, borderRadius: 8, padding: compact ? '8px 8px' : '10px 10px',
               border: `1px ${predicted ? 'dashed' : 'solid'} ${observed || predicted ? color : 'var(--border-default)'}`,
@@ -74,6 +88,7 @@ export function StageMap({ items, onSelectActivity, compact }: {
               </div>
             )}
           </div>
+          </HoverInfo>
         );
       })}
     </div>

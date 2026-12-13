@@ -1,9 +1,13 @@
 import { useState } from 'react';
 import { useAppStore } from '@/store/appStore';
 import { 
-  ShieldCheck, User, Lock, Mail, Eye, EyeOff, 
-  AlertCircle, ArrowRight, ShieldAlert, KeyRound
+  Lock, Mail, Eye, EyeOff,
+  AlertCircle, ShieldAlert, KeyRound
 } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { ArrowRight01 } from '@/components/animate-ui/icons/hugeicons/arrow-right-01';
+import { ShieldCheck } from '@/components/animate-ui/icons/hugeicons/shield-check';
+import { UserRound } from '@/components/animate-ui/icons/hugeicons/user-round';
 
 export function LoginPage() {
   const { loginWithCredentials } = useAppStore();
@@ -98,66 +102,70 @@ export function LoginPage() {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               {/* Admin Card */}
-              <div 
-                onClick={() => handleFillCredentials('admin@nextrace.ai', 'admin123')}
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: 8,
-                  background: 'var(--bg-card)',
-                  border: '1px solid var(--border-default)',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease'
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.borderColor = 'var(--primary, #6366f1)';
-                  e.currentTarget.style.boxShadow = '0 2px 6px rgba(99, 102, 241, 0.12)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.borderColor = 'var(--border-default, #e2e8f0)';
-                  e.currentTarget.style.boxShadow = 'none';
-                }}
-              >
-                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--primary, #6366f1)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <ShieldCheck size={12} /> Admin (Demo)
+              <AnimateIcon animateOnHover asChild>
+                <div 
+                  onClick={() => handleFillCredentials('admin@nextrace.ai', 'admin123')}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    background: 'var(--bg-card)',
+                    border: '1px solid var(--border-default)',
+                    cursor: 'pointer',
+                    transition: 'all 0.15s ease'
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.borderColor = 'var(--primary, #6366f1)';
+                    e.currentTarget.style.boxShadow = '0 2px 6px rgba(99, 102, 241, 0.12)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.borderColor = 'var(--border-default, #e2e8f0)';
+                    e.currentTarget.style.boxShadow = 'none';
+                  }}
+                >
+                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--primary, #6366f1)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <ShieldCheck size={12} aria-hidden="true" /> Admin (Demo)
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary, #334155)', marginTop: 2, fontFamily: 'monospace' }}>
+                    admin@nextrace.ai
+                  </div>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted, #94a3b8)', marginTop: 1 }}>
+                    Pass: <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>admin123</span>
+                  </div>
                 </div>
-                <div style={{ fontSize: 11, color: 'var(--text-secondary, #334155)', marginTop: 2, fontFamily: 'monospace' }}>
-                  admin@nextrace.ai
-                </div>
-                <div style={{ fontSize: 10, color: 'var(--text-muted, #94a3b8)', marginTop: 1 }}>
-                  Pass: <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>admin123</span>
-                </div>
-              </div>
+              </AnimateIcon>
 
               {/* SOC Analyst Card */}
-              <div 
-                onClick={() => handleFillCredentials('analyst@nextrace.ai', 'soc123')}
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: 8,
-                  background: 'var(--bg-card)',
-                  border: '1px solid var(--border-default)',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease'
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.borderColor = '#2563eb';
-                  e.currentTarget.style.boxShadow = '0 2px 6px rgba(37, 99, 235, 0.12)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.borderColor = 'var(--border-default, #e2e8f0)';
-                  e.currentTarget.style.boxShadow = 'none';
-                }}
-              >
-                <div style={{ fontSize: 11, fontWeight: 700, color: '#2563eb', display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <User size={12} /> SOC Analyst (Demo)
+              <AnimateIcon animateOnHover asChild>
+                <div 
+                  onClick={() => handleFillCredentials('analyst@nextrace.ai', 'soc123')}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    background: 'var(--bg-card)',
+                    border: '1px solid var(--border-default)',
+                    cursor: 'pointer',
+                    transition: 'all 0.15s ease'
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.borderColor = '#2563eb';
+                    e.currentTarget.style.boxShadow = '0 2px 6px rgba(37, 99, 235, 0.12)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.borderColor = 'var(--border-default, #e2e8f0)';
+                    e.currentTarget.style.boxShadow = 'none';
+                  }}
+                >
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#2563eb', display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <UserRound size={12} aria-hidden="true" /> SOC Analyst (Demo)
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary, #334155)', marginTop: 2, fontFamily: 'monospace' }}>
+                    analyst@nextrace.ai
+                  </div>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted, #94a3b8)', marginTop: 1 }}>
+                    Pass: <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>soc123</span>
+                  </div>
                 </div>
-                <div style={{ fontSize: 11, color: 'var(--text-secondary, #334155)', marginTop: 2, fontFamily: 'monospace' }}>
-                  analyst@nextrace.ai
-                </div>
-                <div style={{ fontSize: 10, color: 'var(--text-muted, #94a3b8)', marginTop: 1 }}>
-                  Pass: <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>soc123</span>
-                </div>
-              </div>
+              </AnimateIcon>
             </div>
           </div>
 
@@ -257,32 +265,34 @@ export function LoginPage() {
               </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              style={{
-                marginTop: 6,
-                padding: '12px 16px',
-                borderRadius: 8,
-                background: 'var(--primary, #6366f1)',
-                color: 'white',
-                border: 'none',
-                fontWeight: 600,
-                fontSize: 14,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-                boxShadow: '0 4px 12px rgba(99, 102, 241, 0.25)',
-                transition: 'all 0.15s ease'
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.background = '#4f46e5'}
-              onMouseLeave={(e) => e.currentTarget.style.background = 'var(--primary, #6366f1)'}
-            >
-              <span>{isSubmitting ? 'Authenticating...' : 'Sign In With Credentials'}</span>
-              <ArrowRight size={16} />
-            </button>
+            <AnimateIcon animateOnHover asChild>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                style={{
+                  marginTop: 6,
+                  padding: '12px 16px',
+                  borderRadius: 8,
+                  background: 'var(--primary, #6366f1)',
+                  color: 'white',
+                  border: 'none',
+                  fontWeight: 600,
+                  fontSize: 14,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  boxShadow: '0 4px 12px rgba(99, 102, 241, 0.25)',
+                  transition: 'all 0.15s ease'
+                }}
+                onMouseEnter={(e) => e.currentTarget.style.background = '#4f46e5'}
+                onMouseLeave={(e) => e.currentTarget.style.background = 'var(--primary, #6366f1)'}
+              >
+                <span>{isSubmitting ? 'Authenticating...' : 'Sign In With Credentials'}</span>
+                <ArrowRight01 size={16} aria-hidden="true" />
+              </button>
+            </AnimateIcon>
           </form>
         </div>
 

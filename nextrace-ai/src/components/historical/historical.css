@@ -3,10 +3,12 @@
    and stay untouched elsewhere. Motion: 150-200ms ease-out on state change only. */
 
 .hpa,
-.app-content:has(> .hpa) {
-  --hp-bg: #F8FAFC;
-  --hp-surface: #FFFFFF;
-  --hp-border: #E2E8F0;
+.app-content:has(> .route-frame > .hpa) {
+  /* Literal copies of --bg-workspace / --bg-card: .hpa remaps those to these two below, and a var()
+     reference back to them would be a cycle that leaves both undefined. */
+  --hp-bg: #e4eefd;
+  --hp-surface: #fbfdff;
+  --hp-border: #d5e2f6;
   --hp-text: #0F172A;
   --hp-text-2: #475569;
   /* Severity and score colours come from the shared risk tones (index.css). */
@@ -18,18 +20,18 @@
 }
 
 [data-theme="dark"] .hpa,
-[data-theme="dark"] .app-content:has(> .hpa) {
-  --hp-bg: #0B1120;
-  --hp-surface: #111827;
-  --hp-border: #1E293B;
-  --hp-text: #F1F5F9;
-  --hp-text-2: #94A3B8;
+[data-theme="dark"] .app-content:has(> .route-frame > .hpa) {
+  --hp-bg: #0C0C0C;
+  --hp-surface: #151515;
+  --hp-border: #303030;
+  --hp-text: #F4F4F4;
+  --hp-text-2: #A3A3A3;
   --hp-ok: #34D399;
   --hp-accent: #60A5FA;
-  --hp-on-accent: #0B1120;
+  --hp-on-accent: #0C0C0C;
 }
 
-.app-content:has(> .hpa) { background: var(--hp-bg); overflow: hidden; padding-bottom: 20px; }
+.app-content:has(> .route-frame > .hpa) { overflow: hidden; padding-bottom: 20px; }
 
 .hpa {
   --bg-workspace: var(--hp-bg);
@@ -55,7 +57,7 @@
 
 /* index.css eases every element with `ease`; on this page the same state changes use ease-out. :where() keeps
    zero specificity, so every component transition below (and in shared components) still wins. */
-:where(.hpa, .hpa *, .app-content:has(> .hpa)) { transition: background-color 0.18s ease-out, border-color 0.18s ease-out, color 0.18s ease-out; }
+:where(.hpa, .hpa *, .app-content:has(> .route-frame > .hpa)) { transition: background-color 0.18s ease-out, border-color 0.18s ease-out, color 0.18s ease-out; }
 
 .hpa button, .hpa input { font-family: var(--font-sans); }
 .hpa ul, .hpa ol { list-style: none; }
@@ -92,10 +94,11 @@
 .hpa-footnote { margin-top: 4px; }
 
 /* ── Severity ───────────────────────────────────────────── */
-.hpa-sev { display: inline-flex; align-items: center; gap: 6px; min-width: 72px; font-size: 12px; font-weight: 700; color: var(--hp-text); white-space: nowrap; }
-.hpa-sev i { width: 8px; height: 8px; border-radius: 2px; background: var(--hp-text-2); }
-.hpa-sev[data-sev="CRITICAL"] i { background: var(--hp-critical); }
-.hpa-sev[data-sev="HIGH"] i { background: var(--hp-high); }
+.hpa-sev { display: inline-flex; align-items: center; gap: 6px; min-width: 72px; font-size: 12px; font-weight: 700; color: var(--hp-text, var(--text-primary)); white-space: nowrap; }
+/* The fallbacks apply in hover cards, which are portalled outside .hpa. */
+.hpa-sev i { width: 8px; height: 8px; border-radius: 2px; background: var(--hp-text-2, var(--text-muted)); }
+.hpa-sev[data-sev="CRITICAL"] i { background: var(--hp-critical, var(--risk-critical)); }
+.hpa-sev[data-sev="HIGH"] i { background: var(--hp-high, var(--risk-high)); }
 .hpa-sev[data-sev="MEDIUM"] i { background: var(--risk-medium); }
 .hpa-sev[data-sev="LOW"] i { background: var(--risk-low); }
 
@@ -130,7 +133,10 @@
 .hpa-chip { display: inline-flex; align-items: baseline; gap: 8px; padding: 5px 10px; border: 1px solid var(--hp-border); border-radius: 8px; background: transparent; color: var(--hp-text); font-size: 13px; cursor: pointer; }
 .hpa-chip:hover { border-color: var(--hp-text-2); }
 .hpa-details { align-self: center; font-size: 12px; }
-.hpa-assets { margin-top: 8px; }
+.hpa-assets { padding-top: 8px; }
+/* Contains child margins, so an animated height measures all of its content. */
+.hpa-flow { display: flow-root; }
+.hpa .nx-pager-row { padding: 8px 8px 2px; }
 .hpa-stages { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
 .hpa-stages button { display: flex; flex-direction: column; gap: 6px; width: 100%; height: 100%; padding: 2px 0; background: none; border: 0; text-align: left; color: var(--hp-text-2); cursor: pointer; }
 .hpa-stages button:disabled { cursor: default; }
@@ -217,7 +223,7 @@ button.hpa-row:hover { background: color-mix(in srgb, var(--hp-text) 5%, transpa
 .hpa-wire-head { left: auto; right: 0; }
 .hpa-wire-head::after { content: ''; position: absolute; right: -2px; top: -5px; border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 8px solid var(--hp-text-2); }
 .hpa-input { width: 100%; max-width: 280px; padding: 7px 10px; border: 1px solid var(--hp-border); border-radius: 8px; background: var(--hp-bg); color: var(--hp-text); font-size: 13px; }
-.hpa-tablewrap { max-height: 360px; overflow: auto; }
+.hpa-tablewrap { overflow-x: auto; }
 .hpa-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .hpa-table th { padding: 8px; border-bottom: 1px solid var(--hp-border); font-size: 12px; font-weight: 600; color: var(--hp-text-2); text-align: left; }
 .hpa-table td { padding: 8px; border-bottom: 1px solid var(--hp-border); vertical-align: top; }
@@ -228,7 +234,8 @@ button.hpa-row:hover { background: color-mix(in srgb, var(--hp-text) 5%, transpa
 .hpa .react-flow__controls-button { background: var(--hp-surface); border-bottom: 1px solid var(--hp-border); color: var(--hp-text); fill: var(--hp-text); }
 .hpa .react-flow__attribution { background: transparent; }
 
-/* ── Disclosure (Animate UI accordion) ──────────────────── */
+/* ── Disclosure (Animate UI collapsible) ────────────────── */
+.hpa-trigger-head { margin: 0; font: inherit; }
 .hpa-trigger { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 0; background: none; border: 0; color: var(--hp-text); font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; }
 .hpa-chevron { flex-shrink: 0; color: var(--hp-text-2); transition: transform 0.2s ease-out; }
 .hpa-trigger[data-state="open"] .hpa-chevron { transform: rotate(180deg); }

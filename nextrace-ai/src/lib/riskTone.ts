@@ -47,5 +47,5 @@ export const toneMix = (tone: Tone, percent: number): string => `color-mix(in sr
 export const ON_TONE = 'var(--risk-on)';
 /** The dark-theme --risk-* values as hex, for the WebGL entity graph: it is dark in both themes and cannot read CSS variables. */
 export const DARK_TONE: Record<Tone, string> = {
-  critical: '#F87171', high: '#FB923C', medium: '#FBBF24', low: '#60A5FA', neutral: '#94A3B8', ok: '#34D399',
+  critical: '#F87171', high: '#FB923C', medium: '#FBBF24', low: '#60A5FA', neutral: '#A3A3A3', ok: '#34D399',
 };

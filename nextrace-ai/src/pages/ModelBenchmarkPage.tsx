@@ -4,6 +4,9 @@ import { ShieldCheck, TriangleAlert } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, LabelList } from 'recharts';
 import '@fontsource/jetbrains-mono/latin-400.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
+import { Root as Collapsible, CollapsibleTrigger, CollapsibleContent } from '@animate-ui/react/primitives/radix-ui/collapsible';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { ArrowDown01 } from '@/components/animate-ui/icons/hugeicons/arrow-down-01';
 import './modelBenchmark.css';
 import {
   BASELINE, CHANCE_PR_AUC, DATASET, LABEL_ORACLE_F5_PR_AUC, LEAKAGE_CHECKS_PASSED, MODELS, MODEL_ORDER, PLANNED, RECENCY_RULE_F10,
@@ -55,6 +58,18 @@ function ModelBadge({ k }: { k: ModelKey }) {
   if (k === SELECTED) return <span className="mb-badge mb-badge-selected">Selected</span>;
   if (k === BASELINE) return <span className="mb-badge">Baseline</span>;
   return null;
+}
+
+/** Trigger shared by the page's collapsible blocks. */
+function DisclosureTrigger({ children }: { children: ReactNode }) {
+  return (
+    <AnimateIcon animateOnHover asChild>
+      <CollapsibleTrigger type="button" className="mb-disclosure">
+        {children}
+        <span className="mb-chevron"><ArrowDown01 size={16} aria-hidden="true" /></span>
+      </CollapsibleTrigger>
+    </AnimateIcon>
+  );
 }
 
 function WinnerBanner() {
@@ -357,21 +372,27 @@ function FullResults() {
   ];
   return (
     <section className="mb-card">
-      <details data-testid="full-results">
-        <summary>
-          <h2>Full numerical results</h2>
-          <span className="mb-muted">Both targets, all four models, test and validation.</span>
-        </summary>
-        <TaskToggle value={task} onChange={setTask} idPrefix="table-tab" label="Target shown in the table" />
-        <div className="mb-chips">
-          {windows.map(([name, count, positive]) => (
-            <span key={name}>{name}: <b className="mb-mono">{count}</b> · {num(positive)} positive</span>
-          ))}
-        </div>
-        <p className="mb-muted" style={{ marginBottom: 10 }}>Target: {monoNumbers(t.target)}. Threshold rule: {t.thresholdRule}.</p>
-        <ResultsTable task={task} />
-        <p className="mb-muted" style={{ marginTop: 10 }}>{monoNumbers(t.note)}</p>
-      </details>
+      <Collapsible data-testid="full-results">
+        <h2 className="mb-disclosure-head">
+          <DisclosureTrigger>
+            <span>Full numerical results</span>
+            <span className="mb-muted">Both targets, all four models, test and validation.</span>
+          </DisclosureTrigger>
+        </h2>
+        <CollapsibleContent>
+          <div className="mb-disclosure-body">
+            <TaskToggle value={task} onChange={setTask} idPrefix="table-tab" label="Target shown in the table" />
+            <div className="mb-chips">
+              {windows.map(([name, count, positive]) => (
+                <span key={name}>{name}: <b className="mb-mono">{count}</b> · {num(positive)} positive</span>
+              ))}
+            </div>
+            <p className="mb-muted" style={{ marginBottom: 10 }}>Target: {monoNumbers(t.target)}. Threshold rule: {t.thresholdRule}.</p>
+            <ResultsTable task={task} />
+            <p className="mb-muted" style={{ marginTop: 10 }}>{monoNumbers(t.note)}</p>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
     </section>
   );
 }
@@ -410,15 +431,17 @@ function ModelCards() {
               </div>
               <p className="mb-muted">{monoNumbers(ARCHITECTURE[k].summary)}</p>
               <p className="mb-muted">{num(m.params.toLocaleString('en-US'))} parameters</p>
-              <details>
-                <summary>Details and training run</summary>
-                <ul className="mb-lines mb-mono">
-                  {ARCHITECTURE[k].lines.map((line) => <li key={line}>{line}</li>)}
-                  <li>Input {m.input}</li>
-                  <li>Next 5 flows: best epoch {m.f5.bestEpoch} of {m.f5.epochsRun}, {m.f5.trainMin.toFixed(1)} min</li>
-                  <li>Next 10 s: best epoch {m.f10.bestEpoch} of {m.f10.epochsRun}, {m.f10.trainMin.toFixed(1)} min</li>
-                </ul>
-              </details>
+              <Collapsible className="mb-model-details">
+                <DisclosureTrigger>Details and training run</DisclosureTrigger>
+                <CollapsibleContent>
+                  <ul className="mb-lines mb-disclosure-body mb-mono">
+                    {ARCHITECTURE[k].lines.map((line) => <li key={line}>{line}</li>)}
+                    <li>Input {m.input}</li>
+                    <li>Next 5 flows: best epoch {m.f5.bestEpoch} of {m.f5.epochsRun}, {m.f5.trainMin.toFixed(1)} min</li>
+                    <li>Next 10 s: best epoch {m.f10.bestEpoch} of {m.f10.epochsRun}, {m.f10.trainMin.toFixed(1)} min</li>
+                  </ul>
+                </CollapsibleContent>
+              </Collapsible>
             </div>
           );
         })}
@@ -444,54 +467,60 @@ function Controls() {
   const rule = RECENCY_RULE_F10.Validation;
   return (
     <section className="mb-card">
-      <details data-testid="experimental-controls">
-        <summary>
-          <h2>Experimental controls (validity)</h2>
-          <span className="mb-muted">Training protocol, data and leakage controls, selection.</span>
-        </summary>
-        <div className="mb-grid">
-          <div data-testid="training-protocol">
-            <KeyValues title="Training protocol (same for all models)" rows={[
-              ['Optimizer', num('Adam, lr 1e-3, weight decay 1e-5')],
-              ['Batch size / seed', num('2048 / 42')],
-              ['Loss', 'BCE with logits, no class weighting'],
-              ['Epoch sampling', monoNumbers('all positives + seeded 25% of negatives')],
-              ['Windows per epoch', num('6,128,327 (5 flows) · 8,769,158 (10 s)')],
-              ['Epochs', num('max 8, patience 3')],
-              ['Checkpoint', 'best validation PR-AUC'],
-              ['Input', monoNumbers('50 latest flows, 75 numeric + 6 categorical each')],
-            ]} />
+      <Collapsible data-testid="experimental-controls">
+        <h2 className="mb-disclosure-head">
+          <DisclosureTrigger>
+            <span>Experimental controls (validity)</span>
+            <span className="mb-muted">Training protocol, data and leakage controls, selection.</span>
+          </DisclosureTrigger>
+        </h2>
+        <CollapsibleContent>
+          <div className="mb-disclosure-body">
+            <div className="mb-grid">
+              <div data-testid="training-protocol">
+                <KeyValues title="Training protocol (same for all models)" rows={[
+                  ['Optimizer', num('Adam, lr 1e-3, weight decay 1e-5')],
+                  ['Batch size / seed', num('2048 / 42')],
+                  ['Loss', 'BCE with logits, no class weighting'],
+                  ['Epoch sampling', monoNumbers('all positives + seeded 25% of negatives')],
+                  ['Windows per epoch', num('6,128,327 (5 flows) · 8,769,158 (10 s)')],
+                  ['Epochs', num('max 8, patience 3')],
+                  ['Checkpoint', 'best validation PR-AUC'],
+                  ['Input', monoNumbers('50 latest flows, 75 numeric + 6 categorical each')],
+                ]} />
+              </div>
+              <div data-testid="data-integrity">
+                <KeyValues title="Data and leakage controls" rows={[
+                  ['Dataset', num(DATASET)],
+                  ['Train', num('02-14 to 02-28 (8 sessions)')],
+                  ['Validation', num('03-01 · Infilteration')],
+                  ['Test', num('03-02 · Bot, absent from training')],
+                  ['Ordering', 'flow end time, fixed tie-break'],
+                  ['Scaler and encoders', 'fitted on training sessions only'],
+                  ['Host-history features', 'past flows only'],
+                  ['Model inputs', 'no labels, raw IPs or absolute timestamps'],
+                  ['Windows and horizons', 'never cross a session or split'],
+                  ['Incomplete horizons', 'excluded, never labelled 0'],
+                  ['Test labels', 'not used for thresholds or checkpoints'],
+                ]} />
+              </div>
+              <div data-testid="selection-controls">
+                <KeyValues title="Model selection and open gaps" rows={[
+                  ['Selection rule', 'none recorded in advance'],
+                  ['Test scores seen when choosing', 'yes'],
+                  ['Validation PR-AUC, next 5 flows', `also ranks ${SELECTED_NAME} first`],
+                  ['Validation PR-AUC, next 10 s', 'ranks the Transformer first'],
+                  ['Simple rule on validation, next 10 s', <>above all four: PR-AUC {num(f3(rule.prAuc))} (chance {num(f3(CHANCE_PR_AUC.f10.Validation))}), ROC-AUC {num(f3(rule.rocAuc))}</>],
+                  ['F1 threshold, next 10 s', 'alerts on nearly every window; not shown'],
+                  ['Label oracle, next 5 flows (not deployable)', <>PR-AUC {num(f3(LABEL_ORACLE_F5_PR_AUC))} (chance {num(f3(CHANCE_PR_AUC.f5.Test))}), above all four on test</>],
+                  ['Validation day', 'one attack class'],
+                  ['Repeated seeds', 'not run'],
+                ]} />
+              </div>
+            </div>
           </div>
-          <div data-testid="data-integrity">
-            <KeyValues title="Data and leakage controls" rows={[
-              ['Dataset', num(DATASET)],
-              ['Train', num('02-14 to 02-28 (8 sessions)')],
-              ['Validation', num('03-01 · Infilteration')],
-              ['Test', num('03-02 · Bot, absent from training')],
-              ['Ordering', 'flow end time, fixed tie-break'],
-              ['Scaler and encoders', 'fitted on training sessions only'],
-              ['Host-history features', 'past flows only'],
-              ['Model inputs', 'no labels, raw IPs or absolute timestamps'],
-              ['Windows and horizons', 'never cross a session or split'],
-              ['Incomplete horizons', 'excluded, never labelled 0'],
-              ['Test labels', 'not used for thresholds or checkpoints'],
-            ]} />
-          </div>
-          <div data-testid="selection-controls">
-            <KeyValues title="Model selection and open gaps" rows={[
-              ['Selection rule', 'none recorded in advance'],
-              ['Test scores seen when choosing', 'yes'],
-              ['Validation PR-AUC, next 5 flows', `also ranks ${SELECTED_NAME} first`],
-              ['Validation PR-AUC, next 10 s', 'ranks the Transformer first'],
-              ['Simple rule on validation, next 10 s', <>above all four: PR-AUC {num(f3(rule.prAuc))} (chance {num(f3(CHANCE_PR_AUC.f10.Validation))}), ROC-AUC {num(f3(rule.rocAuc))}</>],
-              ['F1 threshold, next 10 s', 'alerts on nearly every window; not shown'],
-              ['Label oracle, next 5 flows (not deployable)', <>PR-AUC {num(f3(LABEL_ORACLE_F5_PR_AUC))} (chance {num(f3(CHANCE_PR_AUC.f5.Test))}), above all four on test</>],
-              ['Validation day', 'one attack class'],
-              ['Repeated seeds', 'not run'],
-            ]} />
-          </div>
-        </div>
-      </details>
+        </CollapsibleContent>
+      </Collapsible>
     </section>
   );
 }

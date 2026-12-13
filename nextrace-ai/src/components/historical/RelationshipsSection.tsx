@@ -4,6 +4,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { AnimatedBeam } from '@/components/kit/magicui/animated-beam';
+import { HoverFacts, HoverInfo } from '@/components/ui/motion/HoverInfo';
+import { usePaged } from '@/components/ui/motion/usePaged';
 import { HistoricalNetworkGraph } from '@/components/historical/HistoricalNetworkGraph';
 import { scoreTone, toneColor } from '@/lib/riskTone';
 import type { GroupedActivity } from '@/lib/activityGrouping';
@@ -13,17 +15,35 @@ import type { DashboardEntity } from '@/utils/entityRisk';
 import { attackPaths, type PathHop } from './attackPath';
 import { Severity, Tech } from './bits';
 import { Disclosure } from './Disclosure';
+import { PagedList } from './PagedList';
 import { HOSTS_ID } from './ids';
 import { plural } from './format';
 
 const PATH_LIMIT = 3;
+const PATHS_PER_PAGE = 4;
+const HOSTS_PER_PAGE = 8;
 
-function Host({ ip, others, onSelect }: { ip: string; others?: string[]; onSelect: (ip: string) => void }) {
-  return (
-    <button type="button" className="hpa-host" onClick={() => onSelect(ip)} title={others?.length ? `Also targeted: ${others.join(', ')}` : undefined}>
+function Host({ ip, others, entity, onSelect }: { ip: string; others?: string[]; entity?: DashboardEntity; onSelect: (ip: string) => void }) {
+  const button = (
+    <button type="button" className="hpa-host" onClick={() => onSelect(ip)}>
       <span className="hpa-mono hpa-host-ip">{ip}</span>
       <span className="hpa-2">{assetRole(ip)}{others?.length ? `, +${others.length} more targeted` : ''}</span>
     </button>
+  );
+  if (!entity && !others?.length) return button;
+
+  return (
+    <HoverInfo content={<HoverFacts title={ip} hint="Select to show it in the host table."
+      rows={[
+        ...(entity ? [
+          ['Risk', `${entity.riskLevel} ${entity.riskScore}`],
+          ['Status', entity.status],
+          ['Top activity', entity.topActivity],
+        ] as [string, React.ReactNode][] : []),
+        ...(others?.length ? [['Also targeted', others.join(', ')] as [string, React.ReactNode]] : []),
+      ]} />}>
+      {button}
+    </HoverInfo>
   );
 }
 
@@ -55,32 +75,59 @@ function Link({ hop, onInspect }: { hop: PathHop; onInspect: (id: string) => voi
             gradientStartColor="var(--hp-accent)" gradientStopColor="var(--hp-accent)" />
         )}
       </div>
-      <button type="button" className="hpa-link" onClick={() => onInspect(worst.id)} title={hop.activities.map(a => a.label).join(', ')}>
-        {worst.label}{hop.activities.length > 1 ? ` +${hop.activities.length - 1}` : ''}
-      </button>
+      <HoverInfo content={<HoverFacts title={`${hop.from} → ${hop.to}`} hint="Opens the most severe activity."
+        rows={hop.activities.map(a => [a.id, <>{a.label} <Severity level={a.severity} /></>])} />}>
+        <button type="button" className="hpa-link" onClick={() => onInspect(worst.id)}>
+          {worst.label}{hop.activities.length > 1 ? ` +${hop.activities.length - 1}` : ''}
+        </button>
+      </HoverInfo>
       <Severity level={worst.severity} />
     </div>
   );
 }
 
-function EntityTable({ entities, selectedIp, onSelect }: { entities: DashboardEntity[]; selectedIp: string | null; onSelect: (ip: string) => void }) {
+function EntityTable({ entities, selectedIp, reveal, onSelect }: {
+  entities: DashboardEntity[];
+  selectedIp: string | null;
+  /** A host chosen elsewhere on the page: show the table page that holds it. */
+  reveal: { ip: string; key: number } | null;
+  onSelect: (ip: string) => void;
+}) {
   const [search, setSearch] = useState('');
-  if (entities.length === 0) return <p className="hpa-2">No suspicious entities detected.</p>;
   const filtered = search ? entities.filter(e => e.ip.toLowerCase().includes(search.toLowerCase())) : entities;
+  const paged = usePaged(filtered, HOSTS_PER_PAGE);
+
+  const [revealed, setRevealed] = useState<number | null>(null);
+  if (reveal && reveal.key !== revealed) {
+    setRevealed(reveal.key);
+    const index = entities.findIndex(e => e.ip === reveal.ip);
+    if (index >= 0) {
+      setSearch('');
+      paged.setPage(Math.floor(index / HOSTS_PER_PAGE) + 1);
+    }
+  }
+
+  if (entities.length === 0) return <p className="hpa-2">No suspicious entities detected.</p>;
 
   return (
     <>
       <input type="search" className="hpa-input" placeholder="Search by IP address" aria-label="Search hosts by IP address"
-        value={search} onChange={e => setSearch(e.target.value)} />
+        value={search} onChange={e => { setSearch(e.target.value); paged.setPage(1); }} />
+      <PagedList {...paged} label="Host pages">
       <div className="hpa-tablewrap">
         <table className="hpa-table">
           <thead>
             <tr>{['Host', 'Risk', 'Status', 'Activities'].map(c => <th key={c} scope="col">{c}</th>)}</tr>
           </thead>
           <tbody>
-            {filtered.map(e => (
+            {paged.pageItems.map(e => (
               <tr key={e.ip} aria-selected={selectedIp === e.ip} onClick={() => onSelect(e.ip)}>
-                <td><button type="button" className="hpa-link hpa-mono">{e.ip}</button></td>
+                <td>
+                  <HoverInfo side="right" content={<HoverFacts title={e.ip}
+                    rows={[['Role', assetRole(e.ip)], ['Top activity', e.topActivity], ['Activity ids', e.activityIds.join(', ')]]} />}>
+                    <button type="button" className="hpa-link hpa-mono">{e.ip}</button>
+                  </HoverInfo>
+                </td>
                 <td className="hpa-nowrap">{e.riskLevel} <span className="hpa-mono" style={{ color: toneColor(scoreTone(e.riskScore)), fontWeight: 700 }}>{e.riskScore}</span></td>
                 <td>{e.status}</td>
                 <td className="hpa-2"><Tech text={e.reasons.join('; ')} /></td>
@@ -90,18 +137,21 @@ function EntityTable({ entities, selectedIp, onSelect }: { entities: DashboardEn
           </tbody>
         </table>
       </div>
+      </PagedList>
     </>
   );
 }
 
 export function RelationshipsSection({
-  activities, entities, relationships, selectedIp, hostsOpen, onHostsOpenChange, onPickHost, onShowHost, onInspect,
+  activities, entities, relationships, selectedIp, reveal, hostsOpen, onHostsOpenChange, onPickHost, onShowHost, onInspect,
 }: {
   activities: GroupedActivity[];
   entities: DashboardEntity[];
   /** Flagged (suspicious) flows only, as the full graph has always shown. */
   relationships: EntityRelationship[];
   selectedIp: string | null;
+  /** Set when a host was chosen outside the table. */
+  reveal: { ip: string; key: number } | null;
   hostsOpen: boolean;
   onHostsOpenChange: (open: boolean) => void;
   /** A host row was chosen in the table: select it and open its activity. */
@@ -114,14 +164,16 @@ export function RelationshipsSection({
   const [graphOpen, setGraphOpen] = useState(false);
   const [morePaths, setMorePaths] = useState(false);
   const more = paths.length - PATH_LIMIT;
+  const pathPages = usePaged(paths.slice(PATH_LIMIT), PATHS_PER_PAGE);
+  const entityOf = (ip: string) => entities.find(e => e.ip === ip);
 
   const row = (path: PathHop[]) => (
     <div key={path[0].from} className="hpa-path">
-      <Host ip={path[0].from} onSelect={onShowHost} />
+      <Host ip={path[0].from} entity={entityOf(path[0].from)} onSelect={onShowHost} />
       {path.map(hop => (
         <div key={hop.from} className="hpa-hop">
           <Link hop={hop} onInspect={onInspect} />
-          <Host ip={hop.to} others={hop.others} onSelect={onShowHost} />
+          <Host ip={hop.to} others={hop.others} entity={entityOf(hop.to)} onSelect={onShowHost} />
         </div>
       ))}
     </div>
@@ -135,7 +187,7 @@ export function RelationshipsSection({
           {paths.slice(0, PATH_LIMIT).map(row)}
           {more > 0 && (
             <Disclosure open={morePaths} onOpenChange={setMorePaths} label={morePaths ? 'Show fewer paths' : `Show ${plural(more, 'more path')}`}>
-              <div>{paths.slice(PATH_LIMIT).map(row)}</div>
+              <PagedList {...pathPages} label="Attack path pages">{pathPages.pageItems.map(row)}</PagedList>
             </Disclosure>
           )}
           <p className="hpa-2 hpa-footnote">
@@ -146,7 +198,7 @@ export function RelationshipsSection({
       )}
 
       <Disclosure id={HOSTS_ID} open={hostsOpen} onOpenChange={onHostsOpenChange} label={`Hosts and their activities (${entities.length})`}>
-        <EntityTable entities={entities} selectedIp={selectedIp} onSelect={onPickHost} />
+        <EntityTable entities={entities} selectedIp={selectedIp} reveal={reveal} onSelect={onPickHost} />
       </Disclosure>
       <Disclosure open={graphOpen} onOpenChange={setGraphOpen} label={`Full relationship graph (${plural(relationships.length, 'flagged flow')})`}>
         <div className="hpa-graph">

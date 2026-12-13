@@ -7,12 +7,11 @@
 
 :root {
   /* Backgrounds */
-  --bg-workspace: #f8fafc;
-  /* Slate 50 */
-  --bg-card: #ffffff;
-  --bg-card-hover: #f1f5f9;
-  /* Slate 100 */
-  --bg-input: #f1f5f9;
+  --bg-workspace: #e4eefd;
+  --bg-card: #fbfdff;
+  --bg-card-hover: #eef4fd;
+  --bg-input: #ebf2fc;
+  --bg-elevated: #f4f8fe;
 
   /* Sidebar */
   --sidebar-bg: #0f172a;
@@ -31,14 +30,13 @@
   /* Slate 700 */
   --primary-hover: #0f172a;
   /* Slate 900 */
-  --primary-light: #e2e8f0;
-  /* Slate 200 */
+  --primary-light: #dbe8fd;
   --primary-glow: transparent;
 
   /* Secondary */
   --secondary: #475569;
   /* Slate 600 */
-  --secondary-light: #f1f5f9;
+  --secondary-light: #ebf2fd;
 
   /* Status Colors (Semantic only, no neon) */
   --color-live: #059669;
@@ -68,15 +66,15 @@
      on its own -bg tint, and as a solid fill under --risk-on. */
   --risk-critical: #B91C1C;
   --risk-critical-bg: #FEF2F2;
-  --risk-high: #C2410C;
+  --risk-high: #ae3a0a;
   --risk-high-bg: #FFF7ED;
-  --risk-medium: #B45309;
+  --risk-medium: #9a4708;
   --risk-medium-bg: #FFFBEB;
   --risk-low: #1D4ED8;
   --risk-low-bg: #EFF6FF;
   --risk-neutral: #475569;
-  --risk-neutral-bg: #F1F5F9;
-  --risk-ok: #047857;
+  --risk-neutral-bg: #ebf2fd;
+  --risk-ok: #046c4e;
   --risk-ok-bg: #ECFDF5;
   --risk-on: #FFFFFF;
   /* Strength of a host-role tint behind text: more than 3% drops muted text below AA on white. */
@@ -87,14 +85,12 @@
   /* Slate 900 */
   --text-secondary: #475569;
   /* Slate 600 */
-  --text-muted: #64748b;
+  --text-muted: #505b6e;
   /* Slate 500 */
 
   /* Borders */
-  --border-default: #cbd5e1;
-  /* Slate 300 - slightly sharper */
-  --border-subtle: #e2e8f0;
-  /* Slate 200 */
+  --border-default: #bdd0ee;
+  --border-subtle: #d5e2f6;
 
   /* Shadows (Flat/Crisp design) */
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
@@ -103,8 +99,8 @@
   --shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.08);
 
   /* Topbar */
-  --topbar-bg: #ffffff;
-  --topbar-border: #cbd5e1;
+  --topbar-bg: #fbfdff;
+  --topbar-border: #bdd0ee;
 
   /* Dimensions - Sharper corners */
   --sidebar-width: 240px;
@@ -130,17 +126,18 @@
 ═══════════════════════════════════════════ */
 [data-theme="dark"] {
   /* Backgrounds */
-  --bg-workspace: #0B0F19;
-  --bg-card: #111827;
-  --bg-card-hover: #1F2937;
-  --bg-input: #1F2937;
+  --bg-workspace: #0A0A0A;
+  --bg-card: #151515;
+  --bg-card-hover: #222222;
+  --bg-input: #222222;
+  --bg-elevated: #212121;
 
   /* Sidebar */
-  --sidebar-bg: #06090F;
-  --sidebar-bg-hover: #111827;
+  --sidebar-bg: #050505;
+  --sidebar-bg-hover: #151515;
   --sidebar-active-bg: rgba(99, 102, 241, 0.18);
   --sidebar-active-glow: 0 0 10px rgba(99, 102, 241, 0.2);
-  --sidebar-text: #94a3b8;
+  --sidebar-text: #a3a3a3;
   --sidebar-text-active: #ffffff;
   --sidebar-border: rgba(255, 255, 255, 0.05);
 
@@ -183,21 +180,21 @@
   --risk-medium-bg: #422006;
   --risk-low: #60A5FA;
   --risk-low-bg: #172554;
-  --risk-neutral: #94A3B8;
-  --risk-neutral-bg: #1E293B;
+  --risk-neutral: #A3A3A3;
+  --risk-neutral-bg: #212121;
   --risk-ok: #34D399;
   --risk-ok-bg: #022C22;
-  --risk-on: #0B1120;
+  --risk-on: #0C0C0C;
   --role-tint: 6%;
 
   /* Text */
-  --text-primary: #f8fafc;
-  --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
+  --text-primary: #fafafa;
+  --text-secondary: #d4d4d4;
+  --text-muted: #a3a3a3;
 
   /* Borders */
-  --border-default: #334155;
-  --border-subtle: #1e293b;
+  --border-default: #454545;
+  --border-subtle: #303030;
 
   /* Shadows */
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
@@ -206,8 +203,8 @@
   --shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.6);
 
   /* Topbar */
-  --topbar-bg: #0B0F19;
-  --topbar-border: #1e293b;
+  --topbar-bg: #0A0A0A;
+  --topbar-border: #303030;
 }
 
 /* Smooth transition on theme toggle */
@@ -291,10 +288,14 @@ body {
 }
 
 /* Pages that fit the viewport: no page scroll, panels scroll inside themselves */
-.app-content:has(> .page-fit) {
+.app-content:has(> .route-frame > .page-fit) {
   overflow: hidden;
   padding-bottom: 20px;
 }
+/* Wrapper the page transition animates; it keeps each page's own flex sizing. */
+.route-frame { display: flex; flex-direction: column; flex: 1 0 auto; min-width: 0; }
+.route-frame:has(> .page-fit) { flex: 1 1 0; min-height: 0; }
+
 .page-fit {
   flex: 1;
   min-height: 0;
@@ -434,7 +435,7 @@ body {
 }
 
 .btn-export:hover {
-  background: #f1f5f9;
+  background: var(--bg-card-hover);
   border-color: #0B63CE;
   color: #0B63CE;
   box-shadow: 0 4px 12px rgba(11, 99, 206, 0.15);
@@ -515,3 +516,22 @@ body {
   .live-dot::after, .live-sweep, .focus-flash { animation: none !important; }
   .tour-spotlight { transition: none; }
 }
+
+/* Light mode: slate-blue page and borders, a soft lift under the boxes, and a navy top line on the side
+   panels, so neighbouring boxes don't blend into each other. */
+:root:not([data-theme="dark"]) :is(.sd-card, .lm-card, .hpa-card, .fs-card, .mb-card) {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.07), 0 4px 14px rgba(15, 23, 42, 0.06);
+}
+:root:not([data-theme="dark"]) :is(.sd-area-severity, .sd-area-tactics) > .sd-card {
+  border-top: 3px solid #1e40af;
+}
+:root:not([data-theme="dark"]) .sd-table th { background: rgba(30, 64, 175, 0.07); }
+/* Dark mode has no visible shadow, so the side panels sit one surface step up instead. */
+[data-theme="dark"] :is(.sd-area-severity, .sd-area-tactics) > .sd-card {
+  --sd-bg-card: #1e1e1e;
+  --sd-bg-elevated: #2b2b2b;
+  --sd-border: #3d3d3d;
+  --sd-border-strong: #3d3d3d;
+}
+/* The page colour lives on body so the ambient glow (LightRays) can show over it. */
+[data-theme="dark"] body { background: #050505; }

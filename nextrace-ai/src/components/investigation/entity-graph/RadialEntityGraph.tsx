@@ -287,7 +287,7 @@ export default function RadialEntityGraph({ nodes, edges, running, focusIp, onNo
           {shown.map(e => {
             const p = layout.points.get(e.id);
             if (!p) return null;
-            const colour = colourOf.get(e.clusterId) ?? '#94a3b8';
+            const colour = colourOf.get(e.clusterId) ?? '#a3a3a3';
             const size = nodeSize(weight.get(e.id) ?? 0, maxWeight);
             const dim = !!focusSet && !focusSet.has(e.id);
             const isSel = selected === e.id;
@@ -365,7 +365,7 @@ export default function RadialEntityGraph({ nodes, edges, running, focusIp, onNo
       {/* Tooltip */}
       {hover && hovered && (
         <Tooltip entity={hovered} packets={weight.get(hovered.id) ?? 0} peers={neighbours.get(hovered.id)?.nodes.size ?? 0}
-          group={clusterById.get(hovered.clusterId)?.label ?? ''} colour={colourOf.get(hovered.clusterId) ?? '#94a3b8'}
+          group={clusterById.get(hovered.clusterId)?.label ?? ''} colour={colourOf.get(hovered.clusterId) ?? '#a3a3a3'}
           at={hover} />
       )}
 

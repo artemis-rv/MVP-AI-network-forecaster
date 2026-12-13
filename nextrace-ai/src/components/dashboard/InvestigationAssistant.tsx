@@ -1,6 +1,11 @@
 import { useState, useRef, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Send, Bot, User, MessageCircle, X } from 'lucide-react';
+import { Send, Bot, User } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { AutoHeight } from '@animate-ui/react/primitives/effects/auto-height';
+import { Cancel01 } from '@/components/animate-ui/icons/hugeicons/cancel-01';
+import { Message01 } from '@/components/animate-ui/icons/hugeicons/message-01';
+import { Sparkles } from '@/components/animate-ui/icons/hugeicons/sparkles';
 import { apiService, type AssistantArea, type AssistantStatus } from '@/services/api';
 import { buildAssistantFacts, chipsFor, offlineSummary, pageOf } from '@/lib/assistantContext';
 import { useAppStore } from '@/store/appStore';
@@ -43,7 +48,8 @@ export function InvestigationAssistant() {
   ]);
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const [llm, setLlm] = useState<ModelStatus>(null);
   const status = typeof llm === 'object' ? llm : null;
   const location = useLocation();
@@ -63,9 +69,16 @@ export function InvestigationAssistant() {
     apiService.assistantStatus().then(setLlm).catch(() => setLlm('unreachable'));
   }, [isOpen]);
 
-  const scrollToBottom = () => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-
-  useEffect(() => { scrollToBottom(); }, [messages, isTyping]);
+  // Stick to the newest message. The list's height animates, so follow every size change, and scroll only
+  // this box (scrollIntoView would also shift the clipped auto-height wrapper).
+  useEffect(() => {
+    const box = scrollRef.current;
+    const content = contentRef.current;
+    if (!box || !content) return;
+    const ro = new ResizeObserver(() => { box.scrollTop = box.scrollHeight; });
+    ro.observe(content);
+    return () => ro.disconnect();
+  }, []);
 
   const ask = async (raw: string) => {
     const question = raw.trim().slice(0, 600);
@@ -112,31 +125,34 @@ export function InvestigationAssistant() {
     <>
       {/* Floating Button */}
       {!isOpen && (
-        <button
-          onClick={() => setIsOpen(true)}
-          style={{
-            position: 'fixed',
-            bottom: 24,
-            right,
-            width: 56,
-            height: 56,
-            borderRadius: '50%',
-            background: 'var(--primary)',
-            color: 'white',
-            border: 'none',
-            boxShadow: '0 4px 12px rgba(99,102,241,0.4)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            cursor: 'pointer',
-            zIndex: 1150,
-            transition: 'transform 0.2s',
-          }}
-          onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.05)')}
-          onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
-        >
-          <MessageCircle size={24} />
-        </button>
+        <AnimateIcon animateOnHover asChild>
+          <button
+            onClick={() => setIsOpen(true)}
+            aria-label="Open the Investigation Assistant"
+            style={{
+              position: 'fixed',
+              bottom: 24,
+              right,
+              width: 56,
+              height: 56,
+              borderRadius: '50%',
+              background: 'var(--primary)',
+              color: 'white',
+              border: 'none',
+              boxShadow: '0 4px 12px rgba(99,102,241,0.4)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              zIndex: 1150,
+              transition: 'transform 0.2s',
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.05)')}
+            onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
+          >
+            <Message01 size={24} aria-hidden="true" />
+          </button>
+        </AnimateIcon>
       )}
 
       {/* Chat Window */}
@@ -153,7 +169,7 @@ export function InvestigationAssistant() {
           overflow: 'hidden',
           display: isOpen ? 'flex' : 'none',
           flexDirection: 'column',
-          height: 500,
+          maxHeight: 'min(500px, calc(100vh - 48px))',
           zIndex: 1150,
           animation: 'slideInRight 0.3s ease',
         }}
@@ -170,19 +186,21 @@ export function InvestigationAssistant() {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 10,
-              background: 'linear-gradient(135deg, var(--primary), var(--secondary))',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Bot size={16} color="white" />
-          </div>
+          <AnimateIcon animateOnHover asChild>
+            <div
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                background: 'linear-gradient(135deg, var(--primary), var(--secondary))',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Sparkles size={16} color="white" aria-hidden="true" />
+            </div>
+          </AnimateIcon>
           <div>
             <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>Investigation Assistant</div>
             {/* Ask questions about alerts, entities, or predictions. */}
@@ -205,122 +223,121 @@ export function InvestigationAssistant() {
           >
             {llm === null ? 'CHECKING' : status?.enabled ? 'LOCAL AI' : 'MODEL OFF'}
           </span>
-          <button
-            onClick={() => setIsOpen(false)}
-            style={{
-              background: 'none',
-              border: 'none',
-              cursor: 'pointer',
-              color: 'var(--text-muted)',
-              display: 'flex',
-            }}
-          >
-            <X size={18} />
-          </button>
+          <AnimateIcon animateOnHover asChild>
+            <button
+              onClick={() => setIsOpen(false)}
+              aria-label="Close the Investigation Assistant"
+              style={{
+                background: 'none',
+                border: 'none',
+                cursor: 'pointer',
+                color: 'var(--text-muted)',
+                display: 'flex',
+              }}
+            >
+              <Cancel01 size={18} aria-hidden="true" />
+            </button>
+          </AnimateIcon>
         </div>
       </div>
 
       {/* Messages */}
-      <div
-        style={{
-          flex: 1,
-          overflowY: 'auto',
-          padding: '16px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 12,
-        }}
-      >
-        {messages.map((msg) => (
-          <div
-            key={msg.id}
-            className="animate-fade-in-up"
-            style={{
-              display: 'flex',
-              gap: 10,
-              flexDirection: msg.role === 'user' ? 'row-reverse' : 'row',
-            }}
-          >
-            <div
-              style={{
-                width: 28,
-                height: 28,
-                borderRadius: 8,
-                background: msg.role === 'assistant'
-                  ? 'linear-gradient(135deg, var(--primary), var(--secondary))'
-                  : 'var(--bg-input)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              {msg.role === 'assistant'
-                ? <Bot size={14} color="white" />
-                : <User size={14} color="var(--text-secondary)" />
-              }
-            </div>
-            <div
-              style={{
-                maxWidth: '80%',
-                padding: '10px 14px',
-                borderRadius: msg.role === 'user' ? '12px 12px 4px 12px' : '12px 12px 12px 4px',
-                background: msg.role === 'user' ? 'var(--primary)' : 'var(--bg-input)',
-                color: msg.role === 'user' ? 'white' : 'var(--text-primary)',
-                fontSize: 12,
-                lineHeight: 1.6,
-                whiteSpace: 'pre-line',
-              }}
-            >
-              {msg.text}
-              {msg.computed && (
-                <div style={{ marginTop: 6, fontSize: 10, color: 'var(--text-muted)' }}>Built-in answer, not written by the model</div>
-              )}
-            </div>
-          </div>
-        ))}
-
-        {isTyping && (
-          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-            <div
-              style={{
-                width: 28,
-                height: 28,
-                borderRadius: 8,
-                background: 'linear-gradient(135deg, var(--primary), var(--secondary))',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Bot size={14} color="white" />
-            </div>
-            <div
-              style={{
-                padding: '10px 16px',
-                background: 'var(--bg-input)',
-                borderRadius: '12px 12px 12px 4px',
-                display: 'flex',
-                gap: 4,
-                alignItems: 'center',
-              }}
-            >
-              {[0, 1, 2].map((i) => (
+      <div ref={scrollRef} style={{ flex: '0 1 auto', minHeight: 0, overflowY: 'auto', padding: '16px' }}>
+        <div ref={contentRef}>
+          <AutoHeight style={{ overflow: 'clip' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minHeight: 160 }}>
+            {messages.map((msg) => (
+              <div
+                key={msg.id}
+                className="animate-fade-in-up"
+                style={{
+                  display: 'flex',
+                  gap: 10,
+                  flexDirection: msg.role === 'user' ? 'row-reverse' : 'row',
+                }}
+              >
                 <div
-                  key={i}
                   style={{
-                    width: 6,
-                    height: 6,
-                    borderRadius: '50%',
-                    background: 'var(--primary)',
-                    animation: `pulse-dot 1.2s ${i * 0.2}s infinite`,
+                    width: 28,
+                    height: 28,
+                    borderRadius: 8,
+                    background: msg.role === 'assistant'
+                      ? 'linear-gradient(135deg, var(--primary), var(--secondary))'
+                      : 'var(--bg-input)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
                   }}
-                />
-              ))}
+                >
+                  {msg.role === 'assistant'
+                    ? <Bot size={14} color="white" />
+                    : <User size={14} color="var(--text-secondary)" />
+                  }
+                </div>
+                <div
+                  style={{
+                    maxWidth: '80%',
+                    padding: '10px 14px',
+                    borderRadius: msg.role === 'user' ? '12px 12px 4px 12px' : '12px 12px 12px 4px',
+                    background: msg.role === 'user' ? 'var(--primary)' : 'var(--bg-input)',
+                    color: msg.role === 'user' ? 'white' : 'var(--text-primary)',
+                    fontSize: 12,
+                    lineHeight: 1.6,
+                    whiteSpace: 'pre-line',
+                  }}
+                >
+                  {msg.text}
+                  {msg.computed && (
+                    <div style={{ marginTop: 6, fontSize: 10, color: 'var(--text-muted)' }}>Built-in answer, not written by the model</div>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            {isTyping && (
+              <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                <div
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: 8,
+                    background: 'linear-gradient(135deg, var(--primary), var(--secondary))',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Bot size={14} color="white" />
+                </div>
+                <div
+                  style={{
+                    padding: '10px 16px',
+                    background: 'var(--bg-input)',
+                    borderRadius: '12px 12px 12px 4px',
+                    display: 'flex',
+                    gap: 4,
+                    alignItems: 'center',
+                  }}
+                >
+                  {[0, 1, 2].map((i) => (
+                    <div
+                      key={i}
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: '50%',
+                        background: 'var(--primary)',
+                        animation: `pulse-dot 1.2s ${i * 0.2}s infinite`,
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
             </div>
-          </div>
-        )}
-        <div ref={messagesEndRef} />
+          </AutoHeight>
+        </div>
       </div>
 
       {/* Quick Questions */}
@@ -328,34 +345,35 @@ export function InvestigationAssistant() {
         style={{
           padding: '10px 14px',
           borderTop: '1px solid var(--border-subtle)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: 6,
           flexShrink: 0,
         }}
       >
-        {chips.map((q) => (
-          <button
-            key={q}
-            onClick={() => void ask(q)}
-            disabled={isTyping}
-            style={{
-              fontSize: 10,
-              fontWeight: 600,
-              padding: '4px 10px',
-              borderRadius: 999,
-              border: '1px solid var(--primary)',
-              background: 'var(--primary-light)',
-              color: 'var(--primary)',
-              cursor: 'pointer',
-              transition: 'all var(--transition-fast)',
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--primary)'; e.currentTarget.style.color = 'white'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--primary-light)'; e.currentTarget.style.color = 'var(--primary)'; }}
-          >
-            {q}
-          </button>
-        ))}
+        <AutoHeight style={{ overflow: 'clip', overflowClipMargin: 4 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {chips.map((q) => (
+              <button
+                key={q}
+                onClick={() => void ask(q)}
+                disabled={isTyping}
+                style={{
+                  fontSize: 10,
+                  fontWeight: 600,
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  border: '1px solid var(--primary)',
+                  background: 'var(--primary-light)',
+                  color: 'var(--primary)',
+                  cursor: 'pointer',
+                  transition: 'all var(--transition-fast)',
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--primary)'; e.currentTarget.style.color = 'white'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--primary-light)'; e.currentTarget.style.color = 'var(--primary)'; }}
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+        </AutoHeight>
       </div>
 
       {/* Input */}

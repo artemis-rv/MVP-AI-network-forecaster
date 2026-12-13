@@ -1,6 +1,17 @@
 // NEXTRACE AI — Attack Path Forecaster Simulator (FORECAST SIMULATION)
 import { useState, useEffect, useId, useRef } from 'react';
-import { Play, Pause, SkipForward, SkipBack, RotateCcw, ChevronDown, ChevronRight, X, Copy, Check } from 'lucide-react';
+import { SkipForward, SkipBack } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { Root as Tabs, List as TabsList, Trigger as TabsTrigger, Content as TabsContent } from '@animate-ui/react/primitives/radix-ui/tabs';
+import { Root as Collapsible, CollapsibleTrigger, CollapsibleContent } from '@animate-ui/react/primitives/radix-ui/collapsible';
+import { ArrowDown01 } from '@/components/animate-ui/icons/hugeicons/arrow-down-01';
+import { Cancel01 } from '@/components/animate-ui/icons/hugeicons/cancel-01';
+import { CheckmarkCircle02 } from '@/components/animate-ui/icons/hugeicons/checkmark-circle-02';
+import { Copy01 } from '@/components/animate-ui/icons/hugeicons/copy-01';
+import { Pause } from '@/components/animate-ui/icons/hugeicons/pause';
+import { Play } from '@/components/animate-ui/icons/hugeicons/play';
+import { Refresh } from '@/components/animate-ui/icons/hugeicons/refresh';
+import { HoverFacts, HoverInfo } from '@/components/ui/motion/HoverInfo';
 import { useSimplifiedSimulatorStore, AttackStep, TopologyNode } from '@/store/simplifiedSimulatorStore';
 import { SimplifiedWholeNetworkGraph } from '@/components/simulation/SimplifiedWholeNetworkGraph';
 import { MitreMappingView } from '@/components/simulation/MitreMappingView';
@@ -66,9 +77,28 @@ export function SimulationPage() {
   const statusKey = isIdle ? 'idle' : isCompleted ? 'completed' : isPlaying ? 'running' : status === 'paused' ? 'paused' : 'stepping';
   const statusText = { idle: 'Idle', running: 'Running', paused: 'Paused', stepping: 'Manual stepping', completed: 'Completed' }[statusKey];
   const percent = Math.round((currentStep / k) * 100);
+  const nodeName = (id: string) => snapshotNodes.find(n => n.id === id)?.name ?? id;
+
+  // Hover cards of the summary figures: only those with something behind the number.
+  const stepCard = latestStep && (
+    <HoverFacts title={`Latest confirmed: ${latestStep.technique}`} rows={[
+      ['Path', `${nodeName(latestStep.sourceId)} → ${nodeName(latestStep.targetId)}`],
+      ['Tactic', latestStep.tactic],
+      ['Time window', latestStep.timeWindow],
+    ]} />
+  );
+  const compromisedCard = compromisedNodes.size > 0 && (
+    <HoverFacts title="Compromised assets (simulated)"
+      rows={[...compromisedNodes].map((id): [string, string] => [nodeName(id), snapshotNodes.find(n => n.id === id)?.ip ?? ''])} />
+  );
+  const vectorCard = candidateEdges.length > 0 && (
+    <HoverFacts title="Highest priority vectors"
+      rows={candidateEdges.slice(0, 5).map((c): [string, string] => [`${nodeName(c.source)} → ${nodeName(c.target)}`, `${c.confidence}%`])}
+      hint={candidateEdges.length > 5 ? `Simulated confidence. ${candidateEdges.length - 5} more not listed.` : 'Simulated confidence.'} />
+  );
 
   return (
-    <div className="forecaster-sim">
+    <Tabs className="forecaster-sim" value={activeTab} onValueChange={v => setActiveTab(v as 'topology' | 'mitre')}>
       {/* ── Page Header ── */}
       <header className="fs-header">
         <div>
@@ -85,14 +115,10 @@ export function SimulationPage() {
           </p>
         </div>
 
-        <div className="fs-tabs" role="tablist" aria-label="Forecaster view">
-          <button type="button" role="tab" className="fs-tab" aria-selected={activeTab === 'topology'} onClick={() => setActiveTab('topology')}>
-            Topology
-          </button>
-          <button type="button" role="tab" className="fs-tab" aria-selected={activeTab === 'mitre'} onClick={() => setActiveTab('mitre')}>
-            MITRE ATT&CK
-          </button>
-        </div>
+        <TabsList className="fs-tabs" aria-label="Forecaster view">
+          <TabsTrigger value="topology" className="fs-tab">Topology</TabsTrigger>
+          <TabsTrigger value="mitre" className="fs-tab">MITRE ATT&CK</TabsTrigger>
+        </TabsList>
       </header>
 
       <div className="fs-layout">
@@ -143,9 +169,11 @@ export function SimulationPage() {
 
             {/* Step controls */}
             {isIdle ? (
-              <button type="button" className="fs-btn fs-btn--primary fs-btn--lg fs-btn--block" onClick={start}>
-                <Play size={14} /> Start simulation (K={k})
-              </button>
+              <AnimateIcon animateOnHover asChild>
+                <button type="button" className="fs-btn fs-btn--primary fs-btn--lg fs-btn--block" onClick={start}>
+                  <Play size={14} aria-hidden="true" /> Start simulation (K={k})
+                </button>
+              </AnimateIcon>
             ) : (
               <div className="fs-steps">
                 <button type="button" className="fs-btn fs-btn--primary fs-btn--lg" onClick={nextStep} disabled={isCompleted}>
@@ -154,21 +182,25 @@ export function SimulationPage() {
                 <button type="button" className="fs-btn" onClick={prevStep} disabled={currentStep === 0}>
                   <SkipBack size={13} /> Previous
                 </button>
-                <button type="button" className="fs-btn" onClick={toggleAutoPlay}>
-                  {isPlaying ? <Pause size={13} /> : <Play size={13} />}
-                  {isPlaying ? 'Pause' : 'Auto play'}
-                </button>
-                <button type="button" className="fs-btn" style={{ gridColumn: '1 / -1' }} onClick={reset}>
-                  <RotateCcw size={13} /> Reset
-                </button>
+                <AnimateIcon animateOnHover asChild>
+                  <button type="button" className="fs-btn" onClick={toggleAutoPlay}>
+                    {isPlaying ? <Pause size={13} aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
+                    {isPlaying ? 'Pause' : 'Auto play'}
+                  </button>
+                </AnimateIcon>
+                <AnimateIcon animateOnHover asChild>
+                  <button type="button" className="fs-btn" style={{ gridColumn: '1 / -1' }} onClick={reset}>
+                    <Refresh size={13} aria-hidden="true" /> Reset
+                  </button>
+                </AnimateIcon>
               </div>
             )}
           </div>
 
           <div className="fs-card fs-metrics">
-            <Metric label="Step" value={currentStep} unit={`/ ${k}`} />
-            <Metric label="Compromised assets" value={compromisedNodes.size} />
-            <Metric label={isCompleted ? 'Paths beyond horizon' : 'Forecast vectors'} value={candidateEdges.length} />
+            <Metric label="Step" value={currentStep} unit={`/ ${k}`} card={stepCard} />
+            <Metric label="Compromised assets" value={compromisedNodes.size} card={compromisedCard} />
+            <Metric label={isCompleted ? 'Paths beyond horizon' : 'Forecast vectors'} value={candidateEdges.length} card={vectorCard} />
             <Metric label="Horizon (K)" value={k} />
           </div>
 
@@ -185,11 +217,14 @@ export function SimulationPage() {
 
         {/* ── Main: active tab, then decision support ── */}
         <div className="fs-main">
-          {activeTab === 'topology' ? (
-            <SimplifiedWholeNetworkGraph onNodeClick={setSelectedNode} selectedId={selectedNode?.id} />
-          ) : (
-            <MitreMappingView />
-          )}
+          {/* Keyed so only the open view is mounted: the graph is never laid out while hidden. */}
+          <TabsContent key={activeTab} value={activeTab} tabIndex={-1}>
+            {activeTab === 'topology' ? (
+              <SimplifiedWholeNetworkGraph onNodeClick={setSelectedNode} selectedId={selectedNode?.id} />
+            ) : (
+              <MitreMappingView />
+            )}
+          </TabsContent>
 
           {subject && (
             <DecisionSupport
@@ -213,7 +248,7 @@ export function SimulationPage() {
           onClose={() => setSelectedNode(null)}
         />
       )}
-    </div>
+    </Tabs>
   );
 }
 
@@ -273,11 +308,27 @@ function DecisionSupport({
       </section>
 
       <section className="fs-card fs-facts" aria-label="Forecast facts">
-        <div>
-          <span className="fs-label">{isCandidate ? 'Predicted next target' : 'Latest confirmed target'}</span>
-          <span className="fs-item-title">{targetName}</span>
-          {target && <span className="fs-meta">{target.ip} · {target.role}</span>}
-        </div>
+        {target ? (
+          <HoverInfo content={
+            <HoverFacts title={target.name} rows={[
+              ['Security zone', target.zone],
+              ['Category', target.category],
+              [target.observedOnly ? 'Ports seen' : 'Open ports', target.ports || NO_RECORD],
+              ['Criticality', target.observedOnly ? NO_RECORD : target.criticality],
+            ]} />
+          }>
+            <div tabIndex={0}>
+              <span className="fs-label">{isCandidate ? 'Predicted next target' : 'Latest confirmed target'}</span>
+              <span className="fs-item-title">{targetName}</span>
+              <span className="fs-meta">{target.ip} · {target.role}</span>
+            </div>
+          </HoverInfo>
+        ) : (
+          <div>
+            <span className="fs-label">{isCandidate ? 'Predicted next target' : 'Latest confirmed target'}</span>
+            <span className="fs-item-title">{targetName}</span>
+          </div>
+        )}
         <div>
           <span className="fs-label">Confidence</span>
           <span className="fs-metric" style={{ color: toneColor(scoreTone(subject.confidence)) }}><AnimatedNumber value={subject.confidence} /><small>%</small></span>
@@ -355,10 +406,12 @@ function CopyButton({ text }: { text: string }) {
   };
 
   return (
-    <button type="button" className="fs-btn fs-btn--lg" onClick={copy} aria-live="polite">
-      {state === 'copied' ? <Check size={14} /> : <Copy size={14} />}
-      {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : 'Copy action text'}
-    </button>
+    <AnimateIcon animateOnHover asChild>
+      <button type="button" className="fs-btn fs-btn--lg" onClick={copy} aria-live="polite">
+        {state === 'copied' ? <CheckmarkCircle02 size={14} aria-hidden="true" /> : <Copy01 size={14} aria-hidden="true" />}
+        {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : 'Copy action text'}
+      </button>
+    </AnimateIcon>
   );
 }
 
@@ -383,9 +436,11 @@ function NodeInspector({ node, compromised, onClose }: { node: TopologyNode; com
             <h3 className="fs-item-title" id={titleId}>SOC entity profile: {node.name}</h3>
             <span className="fs-badge fs-badge--outline">Simulation data</span>
           </div>
-          <button type="button" className="fs-icon-btn" onClick={onClose} aria-label="Close inspector">
-            <X size={16} />
-          </button>
+          <AnimateIcon animateOnHover asChild>
+            <button type="button" className="fs-icon-btn" onClick={onClose} aria-label="Close inspector">
+              <Cancel01 size={16} aria-hidden="true" />
+            </button>
+          </AnimateIcon>
         </div>
 
         <div className="fs-modal__body">
@@ -427,46 +482,54 @@ function NodeInspector({ node, compromised, onClose }: { node: TopologyNode; com
 // ── Small pieces ──
 
 function Disclosure({ title, children }: { title: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const bodyId = useId();
   return (
-    <div className="fs-card fs-disclosure">
-      <button type="button" className="fs-disclosure__toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(v => !v)}>
-        <span className="fs-label">{title}</span>
-        {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-      </button>
-      <div id={bodyId} className={`fs-disclosure__body${open ? ' fs-disclosure__body--open' : ''}`}>
-        <div className="fs-disclosure__clip">
-          <div className="fs-disclosure__content">{children}</div>
-        </div>
-      </div>
-    </div>
+    <Collapsible className="fs-card fs-disclosure">
+      <AnimateIcon animateOnHover asChild>
+        <CollapsibleTrigger type="button" className="fs-disclosure__toggle">
+          <span className="fs-label">{title}</span>
+          <ArrowDown01 className="fs-disclosure__chevron" size={16} aria-hidden="true" />
+        </CollapsibleTrigger>
+      </AnimateIcon>
+      <CollapsibleContent>
+        <div className="fs-disclosure__content">{children}</div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
 function ChainItem({ step, nodes }: { step: AttackStep; nodes: TopologyNode[] }) {
   return (
-    <li>
-      <span className="fs-chain__num">{step.step}</span>
-      <div>
-        <div className="fs-item-title">
-          {nodes.find(n => n.id === step.sourceId)?.name || step.sourceId}
-          {' → '}
-          {nodes.find(n => n.id === step.targetId)?.name || step.targetId}
+    <HoverInfo side="right" content={
+      <HoverFacts title={step.technique} rows={[
+        ['Tactic', step.tactic],
+        ['Confidence', `${step.confidence}%`],
+        ['Risk score', `${step.priority} / 100`],
+        ['Time window', step.timeWindow],
+      ]} hint={`${step.reason} Simulated values.`} />
+    }>
+      <li tabIndex={0}>
+        <span className="fs-chain__num">{step.step}</span>
+        <div>
+          <div className="fs-item-title">
+            {nodes.find(n => n.id === step.sourceId)?.name || step.sourceId}
+            {' → '}
+            {nodes.find(n => n.id === step.targetId)?.name || step.targetId}
+          </div>
+          <div className="fs-meta">{step.technique}</div>
         </div>
-        <div className="fs-meta">{step.technique}</div>
-      </div>
-    </li>
+      </li>
+    </HoverInfo>
   );
 }
 
-function Metric({ label, value, unit }: { label: string; value: number; unit?: string }) {
-  return (
-    <div>
+function Metric({ label, value, unit, card }: { label: string; value: number; unit?: string; card?: React.ReactNode }) {
+  const figure = (
+    <div tabIndex={card ? 0 : undefined}>
       <div className="fs-metric">{value}{unit && <small> {unit}</small>}</div>
       <div className="fs-meta">{label}</div>
     </div>
   );
+  return card ? <HoverInfo content={card}>{figure}</HoverInfo> : figure;
 }
 
 // Asset criticality is a level, so it takes the severity colour of the same name.

@@ -8,6 +8,7 @@ import { forecastTone, toneColor, toneMix, toneTint, type Tone } from '@/lib/ris
 import { stageIcon } from './stageIcon';
 import { AFTER_NEXT_STYLE, roleStyle, type AttackRoles, type HostRole, type RoleStyle } from './attackRoles';
 import { EntitySymbolIcon } from '@/components/ui/EntitySymbol';
+import { HoverFacts, HoverInfo } from '@/components/ui/motion/HoverInfo';
 
 export function StageSummaryCard({ forecast, isLive, roles, selectedIp, onSelectIp, nextIp, nextNotice, hoverIp, onHoverIp }: {
   forecast: ForecastResult | null;
@@ -27,22 +28,41 @@ export function StageSummaryCard({ forecast, isLive, roles, selectedIp, onSelect
   const isBenign = forecast?.is_benign ?? true;
   const next = !isBenign && isLive && forecast?.predicted_next_stage ? forecast.predicted_next_stage : 'N/A';
   const tone = forecastTone(forecast, isLive);
+  const evidence = forecast?.supporting_features.slice(0, 3) ?? [];
+  const currentCard = evidence.length > 0
+    ? <HoverFacts title={current} hint={evidence.join(' · ')} />
+    : undefined;
+  const nextCard = forecast && next !== 'N/A'
+    ? <HoverFacts title={next} hint="Rule-based forecast, not observed traffic." rows={[
+        ['Confidence', `${Math.round(forecast.confidence * 100)}%`],
+        ['Time window', forecast.time_window || 'N/A'],
+        ...(forecast.target ? [['Target', forecast.target] as [string, string]] : []),
+      ]} />
+    : undefined;
+  const confidence = forecast ? `${Math.round(forecast.confidence * 100)}%` : null;
+  const ipCard = (ip: string, role: CardRole) => (
+    <HoverFacts title={ip} hint="Click to show it in the entity box." rows={[
+      ['Role', styleFor(role).label],
+      ...(role === 'next' && confidence ? [['Forecast confidence', confidence] as [string, string]] : []),
+      ...(role === 'afterNext' ? [['Basis', 'Observed connections'] as [string, string]] : []),
+    ]} />
+  );
 
   return (
     <div style={cardStyle}>
       <h3 style={titleStyle}>Stage</h3>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'stretch', gap: 6 }}>
-        <StageBox label={forecast && !isLive && current !== 'No Active Session' ? 'Last' : 'Current'} stage={current} tone={tone} />
+        <StageBox label={forecast && !isLive && current !== 'No Active Session' ? 'Last' : 'Current'} stage={current} tone={tone} card={currentCard} />
         <div style={{ display: 'flex', alignItems: 'center', color: 'var(--text-muted)' }}><ArrowRight size={13} /></div>
-        <StageBox label="Next" stage={next} tone={next === 'N/A' ? 'neutral' : tone} muted={next === 'N/A'} predicted />
+        <StageBox label="Next" stage={next} tone={next === 'N/A' ? 'neutral' : tone} muted={next === 'N/A'} predicted card={nextCard} />
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
         <InfoRow icon={<Clock size={11} />} label="Time to next host" value={!isBenign && isLive ? forecast?.time_window ?? 'N/A' : 'N/A'} />
         <InfoRow icon={<Target size={11} />} label="Likely next target"
           value={nextIp
-            ? <IpButton ip={nextIp} role="next" selected={selectedIp === nextIp} hovered={hoverIp === nextIp} onClick={onSelectIp} onHover={onHoverIp} />
+            ? <IpButton ip={nextIp} role="next" card={ipCard(nextIp, 'next')} selected={selectedIp === nextIp} hovered={hoverIp === nextIp} onClick={onSelectIp} onHover={onHoverIp} />
             : <span style={{ fontWeight: 500, color: 'var(--text-muted)' }}>{nextNotice}</span>} />
       </div>
 
@@ -57,7 +77,7 @@ export function StageSummaryCard({ forecast, isLive, roles, selectedIp, onSelect
             <span style={{ color: 'var(--text-muted)' }}>{styleFor(role).label}</span>
             <span style={{ marginLeft: 'auto' }}>
               {ip
-                ? <IpButton ip={ip} role={role} selected={selectedIp === ip} hovered={hoverIp === ip} onClick={onSelectIp} onHover={onHoverIp} />
+                ? <IpButton ip={ip} role={role} card={ipCard(ip, role)} selected={selectedIp === ip} hovered={hoverIp === ip} onClick={onSelectIp} onHover={onHoverIp} />
                 : <span style={{ color: 'var(--text-muted)' }}>—</span>}
             </span>
           </div>
@@ -69,20 +89,21 @@ export function StageSummaryCard({ forecast, isLive, roles, selectedIp, onSelect
 }
 
 // The predicted stage is dashed, like on the dashboard, so it is not told apart by colour alone.
-function StageBox({ label, stage, tone, muted, predicted }: { label: string; stage: string; tone: Tone; muted?: boolean; predicted?: boolean }) {
-  return (
-    <div style={{
+function StageBox({ label, stage, tone, muted, predicted, card }: { label: string; stage: string; tone: Tone; muted?: boolean; predicted?: boolean; card?: React.ReactNode }) {
+  const box = (
+    <div tabIndex={card ? 0 : undefined} style={{
       padding: '6px 8px', borderRadius: 8, minWidth: 0,
       background: muted ? 'var(--bg-workspace)' : toneTint(tone),
       border: `1px ${predicted && !muted ? 'dashed' : 'solid'} ${muted ? 'var(--border-subtle)' : toneMix(tone, 60)}`,
     }}>
       <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>{label}</div>
-      <div title={stage} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 800, color: muted ? 'var(--text-secondary)' : toneColor(tone), lineHeight: 1.25 }}>
+      <div title={card ? undefined : stage} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 800, color: muted ? 'var(--text-secondary)' : toneColor(tone), lineHeight: 1.25 }}>
         <span style={{ display: 'inline-flex', flexShrink: 0 }}>{stageIcon(stage, 11)}</span>
         <span style={{ minWidth: 0 }}>{stage}</span>
       </div>
     </div>
   );
+  return card ? <HoverInfo content={card}>{box}</HoverInfo> : box;
 }
 
 function InfoRow({ icon, label, value }: { icon: React.ReactNode; label: string; value: React.ReactNode }) {
@@ -104,15 +125,16 @@ function afterNextOf(roles: AttackRoles, nextIp: string): string | null {
   return ip && ip !== nextIp && ip !== roles.victim && ip !== roles.suspicious ? ip : null;
 }
 
-function IpButton({ ip, role, selected, hovered, onClick, onHover }: {
-  ip: string; role: CardRole; selected: boolean; hovered: boolean;
+function IpButton({ ip, role, card, selected, hovered, onClick, onHover }: {
+  ip: string; role: CardRole; card: React.ReactNode; selected: boolean; hovered: boolean;
   onClick: (ip: string) => void; onHover: (ip: string | null) => void;
 }) {
   const s = styleFor(role);
   // The prediction after next is weaker: dashed border, like the predicted stage box.
   const faint = role === 'afterNext';
   return (
-    <button type="button" onClick={() => onClick(ip)} title={`Show ${ip} in the entity box`}
+    <HoverInfo content={card}>
+    <button type="button" onClick={() => onClick(ip)} aria-label={`Show ${ip} in the entity box`}
       onMouseEnter={() => onHover(ip)} onMouseLeave={() => onHover(null)} onFocus={() => onHover(ip)} onBlur={() => onHover(null)}
       style={{
         fontSize: 11, fontWeight: 700, fontFamily: 'var(--font-mono)', padding: '2px 8px', borderRadius: 999, cursor: 'pointer',
@@ -121,6 +143,7 @@ function IpButton({ ip, role, selected, hovered, onClick, onHover }: {
       }}>
       {ip}
     </button>
+    </HoverInfo>
   );
 }
 

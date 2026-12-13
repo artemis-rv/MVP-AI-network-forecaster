@@ -6,8 +6,8 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  FileText, Download, ChevronDown, ChevronRight,
-  ArrowLeft, Shield, AlertTriangle, Info, CheckCircle,
+  FileText, ChevronDown, ChevronRight,
+  Shield, AlertTriangle, Info, CheckCircle,
   XCircle, Activity, BarChart2, Filter,
 } from 'lucide-react';
 import { useFindingsStore, getFilteredFindings } from '@/store/findingsStore';
@@ -15,6 +15,17 @@ import type { Finding, Report, ReportSection, FindingSeverity, FindingCategory }
 import { generateSecurityReportPdf } from '@/utils/pdfGenerator';
 import { StageMap, type StageMapItem } from '@/components/activity/StageMap';
 import { severityTone, toneColor, toneMix, toneTint } from '@/lib/riskTone';
+import { Root as Collapsible, CollapsibleTrigger, CollapsibleContent } from '@animate-ui/react/primitives/radix-ui/collapsible';
+import { AutoHeight } from '@animate-ui/react/primitives/effects/auto-height';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { ArrowDown01 } from '@/components/animate-ui/icons/hugeicons/arrow-down-01';
+import { ArrowLeft01 } from '@/components/animate-ui/icons/hugeicons/arrow-left-01';
+import { Cancel01 } from '@/components/animate-ui/icons/hugeicons/cancel-01';
+import { Download01 } from '@/components/animate-ui/icons/hugeicons/download-01';
+import { HoverInfo, HoverFacts } from '@/components/ui/motion/HoverInfo';
+import { Pager } from '@/components/ui/motion/Pager';
+import { usePaged } from '@/components/ui/motion/usePaged';
+import './reportPage.css';
 
 // ── Design tokens (reuse NEXTRACE AI palette) ─────────────────────────────────
 const SEV: Record<FindingSeverity, { color: string; bg: string; border: string }> = {
@@ -139,6 +150,7 @@ export function ReportPage() {
     filterSeverity,
     filterCategory,
   }) : [];
+  const findingsPage  = usePaged(filtered, 10);
 
   const isSim        = report?.report_type === 'simulation';
 
@@ -161,9 +173,11 @@ export function ReportPage() {
       <div style={{ paddingBottom: 16, borderBottom: '1px solid var(--border-subtle)' }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
           <div>
-            <button onClick={() => navigate(-1)} style={ghostBtnStyle}>
-              <ArrowLeft size={12} /> Back
-            </button>
+            <AnimateIcon animateOnHover asChild>
+              <button onClick={() => navigate(-1)} style={ghostBtnStyle}>
+                <ArrowLeft01 size={12} aria-hidden="true" /> Back
+              </button>
+            </AnimateIcon>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10, marginBottom: 4 }}>
               <h1 style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.5px' }}>
                 {report.title}
@@ -185,15 +199,21 @@ export function ReportPage() {
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, flexShrink: 0, paddingTop: 4 }}>
-            <button id="export-json-btn" onClick={() => exportJSON(report)} className="btn-export">
-              <Download size={13} /> Export JSON
-            </button>
-            <button id="export-md-btn" onClick={() => exportMarkdown(report)} className="btn-export">
-              <Download size={13} /> Export MD
-            </button>
-            <button id="export-pdf-btn" onClick={() => generateSecurityReportPdf(report)} className="btn-export-pdf">
-              <Download size={13} /> Export PDF
-            </button>
+            <AnimateIcon animateOnHover asChild>
+              <button id="export-json-btn" onClick={() => exportJSON(report)} className="btn-export">
+                <Download01 size={13} aria-hidden="true" /> Export JSON
+              </button>
+            </AnimateIcon>
+            <AnimateIcon animateOnHover asChild>
+              <button id="export-md-btn" onClick={() => exportMarkdown(report)} className="btn-export">
+                <Download01 size={13} aria-hidden="true" /> Export MD
+              </button>
+            </AnimateIcon>
+            <AnimateIcon animateOnHover asChild>
+              <button id="export-pdf-btn" onClick={() => generateSecurityReportPdf(report)} className="btn-export-pdf">
+                <Download01 size={13} aria-hidden="true" /> Export PDF
+              </button>
+            </AnimateIcon>
           </div>
         </div>
       </div>
@@ -274,7 +294,7 @@ export function ReportPage() {
             <Filter size={13} color="var(--text-muted)" />
             <select
               value={filterSeverity}
-              onChange={e => setFilterSeverity(e.target.value as FindingSeverity | 'ALL')}
+              onChange={e => { setFilterSeverity(e.target.value as FindingSeverity | 'ALL'); findingsPage.setPage(1); }}
               style={selectStyle}
               id="filter-severity-select"
             >
@@ -286,7 +306,7 @@ export function ReportPage() {
             </select>
             <select
               value={filterCategory}
-              onChange={e => setFilterCategory(e.target.value as FindingCategory | 'ALL')}
+              onChange={e => { setFilterCategory(e.target.value as FindingCategory | 'ALL'); findingsPage.setPage(1); }}
               style={selectStyle}
               id="filter-category-select"
             >
@@ -318,7 +338,7 @@ export function ReportPage() {
                   No findings match the current filters.
                 </td></tr>
               )}
-              {filtered.map(f => (
+              {findingsPage.pageItems.map(f => (
                 <FindingRow
                   key={f.id}
                   finding={f}
@@ -329,15 +349,26 @@ export function ReportPage() {
             </tbody>
           </table>
         </div>
+        {findingsPage.pageCount > 1 && (
+          <div className="nx-pager-row">
+            <span className="nx-pager-row__count">{findingsPage.first}–{findingsPage.last} of {findingsPage.total} findings</span>
+            <Pager page={findingsPage.page} pageCount={findingsPage.pageCount} onChange={findingsPage.setPage} label="Findings pages" />
+          </div>
+        )}
       </div>
 
       {/* ── Finding Detail Panel ── */}
-      {selectedFinding && (
-        <FindingDetailPanel
-          finding={selectedFinding}
-          onClose={() => selectFinding(null)}
-        />
-      )}
+      {/* flexShrink: the scroll column would otherwise squash an overflow-clipped child. */}
+      <AutoHeight deps={[selectedFindingId]} style={{ flexShrink: 0 }}>
+        {selectedFinding && (
+          <div style={{ paddingBottom: 16 }}>
+            <FindingDetailPanel
+              finding={selectedFinding}
+              onClose={() => selectFinding(null)}
+            />
+          </div>
+        )}
+      </AutoHeight>
 
       {/* ── Report Sections ── */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 24 }}>
@@ -413,7 +444,13 @@ function FindingRow({
         <ConfidencePill value={finding.confidence} severity={finding.severity} />
       </td>
       <td style={{ padding: '10px 14px', fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap' }}>
-        {finding.source_type} / {finding.source_id.slice(0, 16)}
+        {finding.source_id.length > 16 ? (
+          <HoverInfo align="end" content={<HoverFacts title="Source" rows={[['Type', finding.source_type], ['ID', finding.source_id]]} />}>
+            <span tabIndex={0}>{finding.source_type} / {finding.source_id.slice(0, 16)}…</span>
+          </HoverInfo>
+        ) : (
+          <>{finding.source_type} / {finding.source_id}</>
+        )}
       </td>
     </tr>
   );
@@ -424,7 +461,6 @@ function FindingDetailPanel({ finding, onClose }: { finding: Finding; onClose: (
   return (
     <div style={{
       ...card,
-      marginBottom: 16,
       border: `1px solid ${s.border}`,
       background: `color-mix(in srgb, ${s.bg} 20%, var(--bg-card))`,
     }}>
@@ -438,9 +474,11 @@ function FindingDetailPanel({ finding, onClose }: { finding: Finding; onClose: (
           </span>
           <ConfidencePill value={finding.confidence} severity={finding.severity} />
         </div>
-        <button onClick={onClose} style={{ ...ghostBtnStyle, padding: '4px 10px', fontSize: 11 }}>
-          <XCircle size={12} /> Close
-        </button>
+        <AnimateIcon animateOnHover asChild>
+          <button onClick={onClose} style={{ ...ghostBtnStyle, padding: '4px 10px', fontSize: 11 }}>
+            <Cancel01 size={12} aria-hidden="true" /> Close
+          </button>
+        </AnimateIcon>
       </div>
       <h3 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>
         {finding.title}
@@ -470,33 +508,27 @@ function SectionCard({ section }: { section: ReportSection }) {
   const [expanded, setExpanded] = useState(section.order <= 2 || OPEN_BY_DEFAULT.has(section.title));
 
   return (
-    <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
-      <button
-        onClick={() => setExpanded(v => !v)}
-        style={{
-          width: '100%', textAlign: 'left', padding: '14px 20px',
-          background: 'none', border: 'none', cursor: 'pointer',
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-          borderBottom: expanded ? '1px solid var(--border-subtle)' : 'none',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{
-            fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 999,
-            background: 'var(--primary-light)', color: 'var(--primary)',
-            minWidth: 22, textAlign: 'center',
-          }}>
-            {section.order}
-          </span>
-          <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
-            {section.title}
-          </span>
-        </div>
-        {expanded ? <ChevronDown size={15} color="var(--text-muted)" /> : <ChevronRight size={15} color="var(--text-muted)" />}
-      </button>
+    <Collapsible open={expanded} onOpenChange={setExpanded} style={{ ...card, padding: 0, overflow: 'hidden' }}>
+      <AnimateIcon animateOnHover asChild>
+        <CollapsibleTrigger type="button" className="rp-section__trigger">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{
+              fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 999,
+              background: 'var(--primary-light)', color: 'var(--primary)',
+              minWidth: 22, textAlign: 'center',
+            }}>
+              {section.order}
+            </span>
+            <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
+              {section.title}
+            </span>
+          </div>
+          <span className="rp-section__chevron"><ArrowDown01 size={15} aria-hidden="true" /></span>
+        </CollapsibleTrigger>
+      </AnimateIcon>
 
-      {expanded && (
-        <div style={{ padding: '16px 20px' }}>
+      <CollapsibleContent>
+        <div style={{ padding: '16px 20px', borderTop: '1px solid var(--border-subtle)' }}>
           <SectionContent content={section.content} />
           {section.evidence_refs.length > 0 && (
             <div style={{ marginTop: 14, paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
@@ -517,8 +549,8 @@ function SectionCard({ section }: { section: ReportSection }) {
             </div>
           )}
         </div>
-      )}
-    </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -633,6 +665,7 @@ function SectionContent({ content }: { content: Record<string, any> }) {
 const PRIORITY_COLOR: Record<string, string> = { Immediate: 'var(--text-primary)', Next: 'var(--text-secondary)', 'Follow-up': 'var(--text-muted)' };
 
 function AssetTable({ rows }: { rows: { ip: string; role: string; impact: string; severity: FindingSeverity; activities: string[] }[] }) {
+  const paged = usePaged(rows, 10);
   return (
     <div style={{ overflowX: 'auto' }}>
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -642,7 +675,7 @@ function AssetTable({ rows }: { rows: { ip: string; role: string; impact: string
           </tr>
         </thead>
         <tbody>
-          {rows.map(r => (
+          {paged.pageItems.map(r => (
             <tr key={r.ip} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
               <td style={{ ...tdStyle, fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{r.ip}</td>
               <td style={tdStyle}>{r.role}</td>
@@ -653,6 +686,12 @@ function AssetTable({ rows }: { rows: { ip: string; role: string; impact: string
           ))}
         </tbody>
       </table>
+      {paged.pageCount > 1 && (
+        <div className="nx-pager-row">
+          <span className="nx-pager-row__count">{paged.first}–{paged.last} of {paged.total} assets</span>
+          <Pager page={paged.page} pageCount={paged.pageCount} onChange={paged.setPage} label="Affected assets pages" />
+        </div>
+      )}
     </div>
   );
 }
@@ -694,7 +733,9 @@ function ErrorState({ error, onBack }: { error: string; onBack: () => void }) {
       <XCircle size={32} color="#dc2626" />
       <span style={{ fontSize: 14, color: '#dc2626', fontWeight: 600 }}>Failed to load report</span>
       <span style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: 400, textAlign: 'center' }}>{error}</span>
-      <button onClick={onBack} style={ghostBtnStyle}><ArrowLeft size={12} /> Go back</button>
+      <AnimateIcon animateOnHover asChild>
+        <button onClick={onBack} style={ghostBtnStyle}><ArrowLeft01 size={12} aria-hidden="true" /> Go back</button>
+      </AnimateIcon>
     </div>
   );
 }
@@ -704,7 +745,9 @@ function NotFoundState({ onBack }: { onBack: () => void }) {
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: 300, gap: 14 }}>
       <FileText size={32} color="var(--text-muted)" />
       <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>No report generated yet.</span>
-      <button onClick={onBack} style={ghostBtnStyle}><ArrowLeft size={12} /> Go back</button>
+      <AnimateIcon animateOnHover asChild>
+        <button onClick={onBack} style={ghostBtnStyle}><ArrowLeft01 size={12} aria-hidden="true" /> Go back</button>
+      </AnimateIcon>
     </div>
   );
 }

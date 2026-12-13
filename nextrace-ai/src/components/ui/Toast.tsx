@@ -1,5 +1,7 @@
 import { useAppStore } from '@/store/appStore';
-import { CheckCircle, Info, AlertTriangle, XCircle, X } from 'lucide-react';
+import { CheckCircle, Info, AlertTriangle, XCircle } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { Cancel01 } from '@/components/animate-ui/icons/hugeicons/cancel-01';
 
 const CONFIG = {
   info:    { bg: 'var(--primary-light)',          border: 'var(--primary)',        color: 'var(--primary)',        Icon: Info },
@@ -48,19 +50,22 @@ export function ToastContainer() {
             <span style={{ fontSize: 13, color: 'var(--text-primary)', flex: 1, lineHeight: 1.5 }}>
               {toast.message}
             </span>
-            <button
-              onClick={() => removeToast(toast.id)}
-              style={{
-                border: 'none',
-                background: 'none',
-                cursor: 'pointer',
-                padding: 0,
-                display: 'flex',
-                flexShrink: 0,
-              }}
-            >
-              <X size={14} color="var(--text-muted)" />
-            </button>
+            <AnimateIcon animateOnHover asChild>
+              <button
+                onClick={() => removeToast(toast.id)}
+                aria-label="Dismiss notification"
+                style={{
+                  border: 'none',
+                  background: 'none',
+                  cursor: 'pointer',
+                  padding: 0,
+                  display: 'flex',
+                  flexShrink: 0,
+                }}
+              >
+                <Cancel01 size={14} color="var(--text-muted)" aria-hidden="true" />
+              </button>
+            </AnimateIcon>
           </div>
         );
       })}

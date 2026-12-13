@@ -171,7 +171,7 @@ const bodyColourOf = (node: RenderNode): string => { const r = roleOf(node); ret
 export function nodeLabelSpec(node: RenderNode, detailed = false): LabelSpec {
   if (node.kind === 'cluster') {
     return detailed
-      ? { title: node.label, subtitle: `${node.memberCount} host${node.memberCount === 1 ? '' : 's'} · group`, accent: 'rgba(148,163,184,0.6)' }
+      ? { title: node.label, subtitle: `${node.memberCount} host${node.memberCount === 1 ? '' : 's'} · group`, accent: 'rgba(163,163,163,0.6)' }
       : { title: node.label, compact: true };
   }
   const role = roleOf(node);
@@ -290,7 +290,7 @@ export function applyNodeState(obj: THREE.Object3D | undefined, state: NodeVisua
   if (p.label) (p.label.material as THREE.SpriteMaterial).opacity = state === 'dim' ? 0.35 : 1;
 
   if (selected && !p.ring) {
-    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#e2e8f0').multiplyScalar(bloom ? 1.3 : 1), toneMapped: false });
+    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#e5e5e5').multiplyScalar(bloom ? 1.3 : 1), toneMapped: false });
     p.ring = new THREE.Mesh(new THREE.TorusGeometry(p.radius * p.device.scale.x + 9, 0.45, 6, 64), mat);
     obj.add(p.ring);
   } else if (!selected && p.ring) {

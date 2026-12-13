@@ -4,7 +4,9 @@
 
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { X } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { AutoHeight } from '@animate-ui/react/primitives/effects/auto-height';
+import { Cancel01 } from '@/components/animate-ui/icons/hugeicons/cancel-01';
 import { useTourStore, startTour, markTourSeen, tourSeen } from '@/components/tour/tourStore';
 
 export function Tour() {
@@ -69,27 +71,32 @@ export function Tour() {
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 2000 }} />
       )}
       <div className="tour-card" role="dialog" aria-modal="true" aria-labelledby="tour-title" style={{ top: cardTop, left: cardLeft }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-          <div id="tour-title" style={{ fontSize: 14, fontWeight: 800 }}>{step.title}</div>
-          <button type="button" onClick={close} aria-label="Close tour" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 0 }}>
-            <X size={16} />
-          </button>
-        </div>
-        <p style={{ fontSize: 12.5, lineHeight: 1.55, color: 'var(--text-secondary)', margin: '8px 0 12px' }}>{step.body}</p>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{index + 1} / {steps.length}</span>
-            <button type="button" onClick={close} style={{ background: 'none', border: 'none', fontSize: 11, color: 'var(--text-secondary)', cursor: 'pointer', padding: 0, textDecoration: 'underline' }}>Skip</button>
+        {/* clip (not hidden) so focusing Next can't scroll the wrapper; the margin keeps focus rings whole */}
+        <AutoHeight style={{ overflow: 'clip', overflowClipMargin: 4 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+            <div id="tour-title" style={{ fontSize: 14, fontWeight: 800 }}>{step.title}</div>
+            <AnimateIcon animateOnHover asChild>
+              <button type="button" onClick={close} aria-label="Close tour" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 0 }}>
+                <Cancel01 size={16} aria-hidden="true" />
+              </button>
+            </AnimateIcon>
           </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            {index > 0 && (
-              <button type="button" onClick={() => go(index - 1)} style={btn(false)}>Back</button>
-            )}
-            <button type="button" onClick={() => (last ? close() : go(index + 1))} style={btn(true)} autoFocus>
-              {last ? 'Done' : 'Next'}
-            </button>
+          <p style={{ fontSize: 12.5, lineHeight: 1.55, color: 'var(--text-secondary)', margin: '8px 0 12px' }}>{step.body}</p>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{index + 1} / {steps.length}</span>
+              <button type="button" onClick={close} style={{ background: 'none', border: 'none', fontSize: 11, color: 'var(--text-secondary)', cursor: 'pointer', padding: 0, textDecoration: 'underline' }}>Skip</button>
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {index > 0 && (
+                <button type="button" onClick={() => go(index - 1)} style={btn(false)}>Back</button>
+              )}
+              <button type="button" onClick={() => (last ? close() : go(index + 1))} style={btn(true)} autoFocus>
+                {last ? 'Done' : 'Next'}
+              </button>
+            </div>
           </div>
-        </div>
+        </AutoHeight>
       </div>
     </>
   );

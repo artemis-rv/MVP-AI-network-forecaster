@@ -1,0 +1,32 @@
+/* Ambient glow behind the whole app, in dark mode only (light mode is one flat colour). It sits under every element (z-index -1), so it shows only where no
+   card, sidebar or top bar covers the page, and only while .app-content has no background of its own. */
+:root { --nx-rays-color: rgba(226, 232, 240, 0.12); }
+
+:root:not([data-theme="dark"]) .nx-rays { display: none; }
+.nx-rays {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 20% 12%, color-mix(in srgb, var(--nx-rays-color) 30%, transparent), transparent 55%),
+    radial-gradient(circle at 80% 8%, color-mix(in srgb, var(--nx-rays-color) 24%, transparent), transparent 60%);
+}
+
+.nx-rays__ray {
+  position: absolute;
+  top: -12%;
+  left: var(--ray-left);
+  width: var(--ray-width);
+  height: 85vh;
+  margin-left: calc(var(--ray-width) / -2);
+  border-radius: 999px;
+  transform-origin: top center;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--nx-rays-color) 70%, transparent), transparent);
+  filter: blur(36px);
+}
+
+@media print {
+  .nx-rays { display: none; }
+}

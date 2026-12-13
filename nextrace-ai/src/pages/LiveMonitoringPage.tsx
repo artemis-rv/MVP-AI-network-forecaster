@@ -1,9 +1,12 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Play, Square, WifiOff, RotateCcw,
-  RefreshCw, ShieldAlert, ShieldCheck,
+  Square, WifiOff, ShieldAlert, ShieldCheck,
 } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { Play } from '@/components/animate-ui/icons/hugeicons/play';
+import { Refresh } from '@/components/animate-ui/icons/hugeicons/refresh';
+import { HoverInfo, HoverFacts } from '@/components/ui/motion/HoverInfo';
 // LIVE NETWORK ACTIVITY CHART — disabled for now; uncomment to restore.
 // import { Activity } from 'lucide-react';
 // import {
@@ -73,6 +76,8 @@ export function LiveMonitoringPage() {
   const alertCount = grouped.reduce((n, a) => n + a.alertIds.length, 0);
   const criticalCount = grouped.filter(a => a.severity === 'CRITICAL').length;
   const urgentCount = criticalCount + grouped.filter(a => a.severity === 'HIGH').length;
+  const mediumCount = grouped.filter(a => a.severity === 'MEDIUM').length;
+  const alertingCount = grouped.filter(a => a.alertIds.length > 0).length;
   // The newest of the most severe rows, which may sit below the fold behind newer, lesser ones.
   const topSeverity = criticalCount > 0 ? 'CRITICAL' : 'HIGH';
   const mostUrgent = grouped
@@ -337,25 +342,29 @@ export function LiveMonitoringPage() {
         {/* Start / Stop */}
         <div data-tour="live-controls" className="lm-actions">
           {!isRunning ? (
-            <button
-              type="button"
-              className="lm-btn lm-btn--primary"
-              onClick={handleStart}
-              disabled={starting || !backendAvailable}
-              title={isPaused ? 'Continue this run from where it stopped' : undefined}
-            >
-              {starting
-                ? (isPaused ? 'Resuming…' : 'Starting…')
-                : <><Play size={14} /> {isPaused ? 'Resume' : 'Start Live Demo'}</>}
-            </button>
+            <AnimateIcon animateOnHover asChild>
+              <button
+                type="button"
+                className="lm-btn lm-btn--primary"
+                onClick={handleStart}
+                disabled={starting || !backendAvailable}
+                title={isPaused ? 'Continue this run from where it stopped' : undefined}
+              >
+                {starting
+                  ? (isPaused ? 'Resuming…' : 'Starting…')
+                  : <><Play size={14} aria-hidden="true" /> {isPaused ? 'Resume' : 'Start Live Demo'}</>}
+              </button>
+            </AnimateIcon>
           ) : (
             <button type="button" className="lm-btn" onClick={handleStop} disabled={stopping} title="Pause the run; Start resumes it from this point">
               {stopping ? 'Stopping…' : <><Square size={14} /> Stop</>}
             </button>
           )}
-          <button type="button" className="lm-btn" onClick={handleReset} title="Clear this run; the next Start begins a new one">
-            <RotateCcw size={14} /> Reset
-          </button>
+          <AnimateIcon animateOnHover asChild>
+            <button type="button" className="lm-btn" onClick={handleReset} title="Clear this run; the next Start begins a new one">
+              <Refresh size={14} aria-hidden="true" /> Reset
+            </button>
+          </AnimateIcon>
         </div>
         {/* Simulated demo traffic — not real network telemetry. */}
       </header>
@@ -401,9 +410,11 @@ export function LiveMonitoringPage() {
               </div>
             </div>
           </div>
-          <button type="button" className="lm-btn" onClick={handleRetry}>
-            <RefreshCw size={14} /> Retry
-          </button>
+          <AnimateIcon animateOnHover asChild>
+            <button type="button" className="lm-btn" onClick={handleRetry}>
+              <Refresh size={14} aria-hidden="true" /> Retry
+            </button>
+          </AnimateIcon>
         </div>
       )}
 
@@ -415,19 +426,71 @@ export function LiveMonitoringPage() {
             value={urgentCount}
             tone={criticalCount > 0 ? 'critical' : urgentCount > 0 ? 'high' : undefined}
             onShow={mostUrgent ? () => setHighlight({ id: mostUrgent.id, key: Date.now() }) : undefined}
-            showTitle={`Show the newest ${topSeverity.toLowerCase()} activity`}
+            facts={urgentCount > 0 && (
+              <HoverFacts
+                title="High or critical activities"
+                rows={[['Critical', criticalCount], ['High', urgentCount - criticalCount]]}
+                hint={`Select to show the newest ${topSeverity.toLowerCase()} activity.`}
+              />
+            )}
           />
-          <KeyNumber label="Activities" value={grouped.length} />
-          <KeyNumber label="Alerts" value={alertCount} />
+          <KeyNumber
+            label="Activities"
+            value={grouped.length}
+            facts={grouped.length > 0 && (
+              <HoverFacts
+                title="Activities by severity"
+                rows={[
+                  ['Critical', criticalCount],
+                  ['High', urgentCount - criticalCount],
+                  ['Medium', mediumCount],
+                  ['Low', grouped.length - urgentCount - mediumCount],
+                ]}
+              />
+            )}
+          />
+          <KeyNumber
+            label="Alerts"
+            value={alertCount}
+            facts={alertCount > 0 && (
+              <HoverFacts
+                title="Alerts from grouped activities"
+                rows={[
+                  ['Activities with alerts', alertingCount],
+                  ['On high or critical', grouped.reduce((n, a) => n + (a.severity === 'CRITICAL' || a.severity === 'HIGH' ? a.alertIds.length : 0), 0)],
+                ]}
+              />
+            )}
+          />
         </div>
         <dl className="lm-meta">
           <Stat label="Packets" value={counts?.total.toLocaleString()} />
           <Stat label="Suspicious" value={counts?.suspicious.toLocaleString()} />
           <Stat label="Benign" value={counts?.benign.toLocaleString()} />
           {/* The server keeps the entity list while stopped; after a server restart it has none for this run. */}
-          <Stat label="Entities" value={orphaned ? undefined : session?.active_entities.length.toString()} />
+          <Stat
+            label="Entities"
+            value={orphaned ? undefined : session?.active_entities.length.toString()}
+            facts={!orphaned && session && session.active_entities.length > 0 && (
+              <HoverFacts
+                title="Active entities"
+                rows={session.active_entities.slice(0, 10).map((entity, i): [string, string] => [String(i + 1), entity])}
+                hint={session.active_entities.length > 10 ? `+${session.active_entities.length - 10} more` : undefined}
+              />
+            )}
+          />
           <Stat label="Window" value={session ? `${session.window_seconds}s` : undefined} />
-          <Stat label="Session" value={session ? runId ?? session.session_id : undefined} title={session ? runId ?? session.session_id : undefined} />
+          <Stat
+            label="Session"
+            value={session ? runId ?? session.session_id : undefined}
+            valueClassName="lm-meta__id"
+            facts={session && (
+              <HoverFacts
+                title={runId ?? session.session_id}
+                rows={[['Traffic mode', MODE_LABEL[session.mode]], ['Temporal window', `${session.window_seconds}s`]]}
+              />
+            )}
+          />
         </dl>
       </section>
 
@@ -530,13 +593,14 @@ export function LiveMonitoringPage() {
 
 // ─── Sub-components ────────────────────────────────────────────────────────────
 
-function KeyNumber({ label, value, tone, onShow, showTitle }: {
+function KeyNumber({ label, value, tone, onShow, facts }: {
   label: string;
   value: number;
   tone?: 'critical' | 'high';
   /** Makes the figure a button that leads to the rows it counts. */
   onShow?: () => void;
-  showTitle?: string;
+  /** Hover card with the breakdown behind the figure. */
+  facts?: React.ReactNode;
 }) {
   const figure = (
     <>
@@ -544,17 +608,24 @@ function KeyNumber({ label, value, tone, onShow, showTitle }: {
       <span className={`lm-key__value${tone ? ` lm-key__value--${tone}` : ''}`}>{value.toLocaleString()}</span>
     </>
   );
-  return onShow
-    ? <button type="button" className="lm-key lm-key--link" onClick={onShow} title={showTitle}>{figure}</button>
-    : <div className="lm-key">{figure}</div>;
+  const key = onShow
+    ? <button type="button" className="lm-key lm-key--link" onClick={onShow}>{figure}</button>
+    : <div className="lm-key" tabIndex={facts ? 0 : undefined}>{figure}</div>;
+  return facts ? <HoverInfo side="bottom" align="start" content={facts}>{key}</HoverInfo> : key;
 }
 
 /** A session figure; shows a dash until the backend has reported a session. */
-function Stat({ label, value, title }: { label: string; value?: string; title?: string }) {
-  return (
-    <div>
+function Stat({ label, value, valueClassName, facts }: {
+  label: string;
+  value?: string;
+  valueClassName?: string;
+  facts?: React.ReactNode;
+}) {
+  const stat = (
+    <div tabIndex={facts ? 0 : undefined}>
       <dt>{label}</dt>
-      <dd title={title}>{value ?? '—'}</dd>
+      <dd className={valueClassName}>{value ?? '—'}</dd>
     </div>
   );
+  return facts ? <HoverInfo side="bottom" content={facts}>{stat}</HoverInfo> : stat;
 }

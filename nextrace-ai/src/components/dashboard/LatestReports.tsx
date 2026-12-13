@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, ChevronDown } from 'lucide-react';
+import {
+  Root as Collapsible, CollapsibleContent, CollapsibleTrigger,
+} from '@animate-ui/react/primitives/radix-ui/collapsible';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { ArrowRight01 } from '@/components/animate-ui/icons/hugeicons/arrow-right-01';
+import { Pager } from '@/components/ui/motion/Pager';
+import { usePaged } from '@/components/ui/motion/usePaged';
 import { useFindingsStore } from '@/store/findingsStore';
 import type { ReportListItem } from '@/types/report';
 
@@ -22,43 +28,58 @@ export function LatestReports() {
     fetchReportList();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const newest = [...reportList].sort((a, b) => b.generated_at - a.generated_at).slice(0, 10);
+  const newest = [...reportList].sort((a, b) => b.generated_at - a.generated_at);
+  const paged = usePaged(newest, 5);
 
   return (
-    <section className="sd-card sd-column" aria-label="Latest reports">
-      <div className="sd-card-head">
-        <button type="button" className="sd-disclosure" aria-expanded={open} onClick={() => setOpen(v => !v)}>
-          {open ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
-          <span className="sd-section-title">Latest reports</span>
-          <span className="sd-meta sd-num">
-            {reportList.length === 0 ? 'None generated yet' : `${reportList.length} generated`}
-          </span>
-        </button>
-        <button type="button" className="sd-link" onClick={() => navigate('/reports')}>
-          View all <ChevronRight size={13} aria-hidden="true" />
-        </button>
-      </div>
-
-      {open && (
-        <div className="sd-table-wrap">
-          <table className="sd-table">
-            <thead>
-              <tr>
-                {['Report name', 'Type', 'Generated at', 'Status'].map(col => <th key={col}>{col}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {newest.length > 0 ? (
-                newest.map(r => <ReportRow key={r.report_id} report={r} onClick={() => navigate(`/reports/${r.report_id}`)} />)
-              ) : (
-                <tr>
-                  <td colSpan={4} className="sd-meta" style={{ textAlign: 'center', padding: '20px 10px' }}>No reports generated yet.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+    <section className="sd-card" aria-label="Latest reports">
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <div className="sd-card-head">
+          <AnimateIcon animateOnHover asChild>
+            <CollapsibleTrigger type="button" className="sd-disclosure">
+              <span className="sd-chevron"><ArrowRight01 size={15} aria-hidden="true" /></span>
+              <span className="sd-section-title">Latest reports</span>
+              <span className="sd-meta sd-num">
+                {reportList.length === 0 ? 'None generated yet' : `${reportList.length} generated`}
+              </span>
+            </CollapsibleTrigger>
+          </AnimateIcon>
+          <AnimateIcon animateOnHover asChild>
+            <button type="button" className="sd-link" onClick={() => navigate('/reports')}>
+              View all <ArrowRight01 size={13} aria-hidden="true" />
+            </button>
+          </AnimateIcon>
         </div>
-      )}
+
+        <CollapsibleContent>
+          <div className="sd-collapse-inner">
+            <div className="sd-table-wrap">
+              <table className="sd-table">
+                <thead>
+                  <tr>
+                    {['Report name', 'Type', 'Generated at', 'Status'].map(col => <th key={col}>{col}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {paged.pageItems.length > 0 ? (
+                    paged.pageItems.map(r => <ReportRow key={r.report_id} report={r} onClick={() => navigate(`/reports/${r.report_id}`)} />)
+                  ) : (
+                    <tr>
+                      <td colSpan={4} className="sd-meta" style={{ textAlign: 'center', padding: '20px 10px' }}>No reports generated yet.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {paged.pageCount > 1 && (
+              <div className="nx-pager-row">
+                <span className="nx-pager-row__count">{paged.first}–{paged.last} of {paged.total}</span>
+                <Pager page={paged.page} pageCount={paged.pageCount} onChange={paged.setPage} label="Latest reports pages" />
+              </div>
+            )}
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
     </section>
   );
 }

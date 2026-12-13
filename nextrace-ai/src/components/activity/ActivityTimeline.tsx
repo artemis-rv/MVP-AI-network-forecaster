@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Crosshair, ExternalLink, PanelRightOpen } from 'lucide-react';
+import { Root as Collapsible, CollapsibleContent } from '@animate-ui/react/primitives/radix-ui/collapsible';
 import type { GroupedActivity } from '@/lib/activityGrouping';
 import { explainActivity, affectedAssetsOf, recommendedActionsFor } from '@/lib/socPlaybook';
 import { SeverityPill } from '@/components/activity/ActivityList';
@@ -88,6 +89,8 @@ export function ActivityTimeline({
                   if (onSelect) onSelect(e.activity);
                 }}
                 onKeyDown={ev => {
+                  // Keys on the buttons inside the expanded detail belong to those buttons.
+                  if (ev.target !== ev.currentTarget) return;
                   if (ev.key === 'Enter' || ev.key === ' ') {
                     ev.preventDefault();
                     setOpenKey(k => (k === e.key ? null : e.key));
@@ -114,14 +117,16 @@ export function ActivityTimeline({
                     </span>
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>{e.text}</div>
-                  {openKey === e.key && (
-                    <TimelineDetail
-                      activity={e.activity}
-                      onInspect={onSelect ? () => onSelect(e.activity) : undefined}
-                      onLocate={onLocate ? () => onLocate(e.activity) : undefined}
-                      onOpen={linkFor ? () => navigate(linkFor(e.activity)) : undefined}
-                    />
-                  )}
+                  <Collapsible open={openKey === e.key}>
+                    <CollapsibleContent>
+                      <TimelineDetail
+                        activity={e.activity}
+                        onInspect={onSelect ? () => onSelect(e.activity) : undefined}
+                        onLocate={onLocate ? () => onLocate(e.activity) : undefined}
+                        onOpen={linkFor ? () => navigate(linkFor(e.activity)) : undefined}
+                      />
+                    </CollapsibleContent>
+                  </Collapsible>
                 </div>
               </div>
             );

@@ -3,6 +3,9 @@
 
 import { useMemo } from 'react';
 import { AnimatedList } from '@/components/kit/magicui/animated-list';
+import { HoverFacts, HoverInfo } from '@/components/ui/motion/HoverInfo';
+import { usePaged } from '@/components/ui/motion/usePaged';
+import { assetRole } from '@/lib/socPlaybook';
 import type { GroupedActivity } from '@/lib/activityGrouping';
 import type { AlertSeverity } from '@/types/alert';
 import { scoreTone, severityTone, toneColor, type RiskTone } from '@/lib/riskTone';
@@ -10,10 +13,12 @@ import type { SuspiciousEvent } from '@/types/historical';
 import { INDICATORS_SECTION_ID, type OverviewIndicators } from './overviewIndicators';
 import { Severity, Tech } from './bits';
 import { Disclosure } from './Disclosure';
+import { PagedList } from './PagedList';
 import { clock, hostName, plural } from './format';
 import { activityForEvent } from './eventActivity';
 
 const TOP = 3;
+const PAGE_SIZE = 8;
 
 interface Row {
   key: string;
@@ -25,6 +30,8 @@ interface Row {
   /** Risk tone of the row: from its score or its activity's severity. */
   tone?: RiskTone;
   onClick?: () => void;
+  /** Extra facts for the hover card, beyond what the row already shows. */
+  facts: [string, React.ReactNode][];
 }
 
 function IndicatorRow({ row }: { row: Row }) {
@@ -41,9 +48,13 @@ function IndicatorRow({ row }: { row: Row }) {
     'data-toned': row.tone ? true : undefined,
     style: row.tone ? { '--row-tone': toneColor(row.tone) } as React.CSSProperties : undefined,
   };
-  return row.onClick
-    ? <button type="button" {...props} onClick={row.onClick}>{body}</button>
-    : <div {...props}>{body}</div>;
+  return (
+    <HoverInfo align="start" content={<HoverFacts title={row.value} rows={row.facts} hint={row.kind} />}>
+      {row.onClick
+        ? <button type="button" {...props} onClick={row.onClick}>{body}</button>
+        : <div {...props}>{body}</div>}
+    </HoverInfo>
+  );
 }
 
 export function IndicatorsSection({ indicators: ind, events, activities, open, onOpenChange, onInspect, onSelectHost }: {
@@ -65,6 +76,7 @@ export function IndicatorsSection({ indicators: ind, events, activities, open, o
         detail: `${r.src} → ${r.dst}:${r.port}${r.count > 1 ? `, ${r.count} times` : ''}`,
         note: r.executable ? 'Executable' : undefined,
         tone: r.executable ? 'critical' as const : undefined,
+        facts: [['Source', r.src], ['Destination', r.dst], ['Port', r.port], ['Times seen', r.count.toLocaleString()]] as Row['facts'],
       })),
       ...ind.credentials.map(c => ({
         key: `c-${c.key}`,
@@ -74,6 +86,10 @@ export function IndicatorsSection({ indicators: ind, events, activities, open, o
         detail: '',
         tone: c.kind === 'valid_use' ? severityTone(activities.find(a => a.id === c.activityId)?.severity ?? 'CRITICAL') : undefined,
         onClick: () => onInspect(c.activityId),
+        facts: activities.filter(a => a.id === c.activityId).flatMap(a => [
+          ['Activity', a.id], ['Severity', <Severity key="sev" level={a.severity} />],
+          ['First seen', clock(a.firstSeen)], ['Last seen', clock(a.lastSeen)],
+        ] as Row['facts']),
       })),
       ...ind.domains.map(d => ({
         key: `d-${d.domain}`,
@@ -81,6 +97,7 @@ export function IndicatorsSection({ indicators: ind, events, activities, open, o
         kind: 'Suspicious domain',
         value: d.domain,
         detail: `${d.src} → ${d.dst}`,
+        facts: [['Source', d.src], ['Destination', d.dst], ['Times seen', d.count.toLocaleString()]] as Row['facts'],
       })),
       ...ind.flagged.map(f => ({
         key: `f-${f.ip}`,
@@ -91,6 +108,11 @@ export function IndicatorsSection({ indicators: ind, events, activities, open, o
         note: `${f.riskLevel} risk ${f.riskScore}`,
         tone: scoreTone(f.riskScore),
         onClick: () => onSelectHost(f.ip),
+        facts: [
+          ['Role', assetRole(f.ip)],
+          ['Scope', f.external ? 'External' : 'Internal'],
+          ['Activities', activities.filter(a => a.sources.includes(f.ip) || a.targets.includes(f.ip)).map(a => a.label).join(', ') || '—'],
+        ] as Row['facts'],
       })),
     ];
     return out.sort((a, b) => b.rank - a.rank);
@@ -98,6 +120,8 @@ export function IndicatorsSection({ indicators: ind, events, activities, open, o
 
   const top = rows.slice(0, TOP);
   const rest = rows.slice(TOP);
+  const restPages = usePaged(rest, PAGE_SIZE);
+  const eventPages = usePaged(events, PAGE_SIZE);
   const detector = plural(events.length, 'detector indicator');
   // Says what is hidden: summarised indicators and raw detector indicators are different things.
   const showAll = rest.length === 0 ? `Show all ${detector}`
@@ -119,33 +143,44 @@ export function IndicatorsSection({ indicators: ind, events, activities, open, o
       {(rest.length > 0 || events.length > 0) && (
         <Disclosure open={open} onOpenChange={onOpenChange} label={open ? 'Show fewer' : showAll}>
           {rest.length > 0 && (
-            <ul className="hpa-rows">
-              {rest.map(r => <li key={r.key}><IndicatorRow row={r} /></li>)}
-            </ul>
+            <PagedList {...restPages} label="Indicator pages">
+              <ul className="hpa-rows">
+                {restPages.pageItems.map(r => <li key={r.key}><IndicatorRow row={r} /></li>)}
+              </ul>
+            </PagedList>
           )}
           {events.length > 0 && (
             <>
               <div className="hpa-label">{plural(events.length, 'detector indicator')}</div>
-              <ul className="hpa-rows">
-                {events.map(e => {
-                  const activity = activityForEvent(e, activities);
-                  const body = (
-                    <>
-                      <span className="hpa-mono hpa-2">{clock(e.timestamp * 1000)}</span>
-                      <Severity level={e.severity.toUpperCase() as AlertSeverity} />
-                      <span className="hpa-mono">{e.src_ip} → {hostName(e.dst_ip)}{e.port ? `:${e.port}` : ''}</span>
-                      <span className="hpa-2 hpa-reason"><Tech text={e.reason} /></span>
-                    </>
-                  );
-                  return (
-                    <li key={e.event_id}>
-                      {activity
-                        ? <button type="button" className="hpa-row" onClick={() => onInspect(activity.id)}>{body}</button>
-                        : <div className="hpa-row">{body}</div>}
-                    </li>
-                  );
-                })}
-              </ul>
+              <PagedList {...eventPages} label="Detector indicator pages">
+                <ul className="hpa-rows">
+                  {eventPages.pageItems.map(e => {
+                    const activity = activityForEvent(e, activities);
+                    const body = (
+                      <>
+                        <span className="hpa-mono hpa-2">{clock(e.timestamp * 1000)}</span>
+                        <Severity level={e.severity.toUpperCase() as AlertSeverity} />
+                        <span className="hpa-mono">{e.src_ip} → {hostName(e.dst_ip)}{e.port ? `:${e.port}` : ''}</span>
+                        <span className="hpa-2 hpa-reason"><Tech text={e.reason} /></span>
+                      </>
+                    );
+                    return (
+                      <li key={e.event_id}>
+                        <HoverInfo align="start" content={<HoverFacts title={e.type}
+                          rows={[
+                            ['Protocol', e.protocol],
+                            ...(activity ? [['Activity', activity.id] as [string, React.ReactNode]] : []),
+                            ...(e.payload_info ? [['Payload', e.payload_info] as [string, React.ReactNode]] : []),
+                          ]} />}>
+                          {activity
+                            ? <button type="button" className="hpa-row" onClick={() => onInspect(activity.id)}>{body}</button>
+                            : <div className="hpa-row">{body}</div>}
+                        </HoverInfo>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </PagedList>
             </>
           )}
         </Disclosure>

@@ -30,7 +30,7 @@ const MUTED: RGB = [100, 116, 139];
 const BORDER: RGB = [226, 232, 240];
 const PANEL: RGB = [248, 250, 252];
 const SEVERITY: Record<string, RGB> = {
-  // The light-theme --risk-* tones of index.css: a PDF page is white.
+  // Risk tones for print: a PDF page is white, so these stay a shade lighter than the screen theme's.
   CRITICAL: [185, 28, 28], HIGH: [194, 65, 12], MEDIUM: [180, 83, 9], LOW: [29, 78, 216],
 };
 // Action priority is an order of work, not a risk level.

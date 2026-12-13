@@ -8,7 +8,7 @@ import type { RenderLink, RenderNode } from './clusters.ts';
 import type { GraphCluster } from './types.ts';
 import { EDGE_COLOR, EDGE_LABEL, ROLE_COLOR } from './palette.ts';
 
-const ZONE_OUTLINE = '#64748b';
+const ZONE_OUTLINE = '#757575';
 import { declutter, edgeLabelText, nodeLabelPriority, zoneBounds, type LabelBox, type Vec3 } from './overlayLayout.ts';
 import { createRingSprite, createScreenLabel, placeScreenLabel, updateScreenLabel, type LabelSpec, type ScreenSprite } from './textSprite.ts';
 import { endpointId } from './edgeStyle.ts';

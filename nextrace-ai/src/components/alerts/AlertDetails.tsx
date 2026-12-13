@@ -1,5 +1,13 @@
 import type { Alert, AlertStatus } from '@/types/alert';
-import { CheckCircle, PlayCircle, RotateCcw, Search, Layers, Copy } from 'lucide-react';
+import { RotateCcw, Layers } from 'lucide-react';
+import { Root as Collapsible, CollapsibleContent, CollapsibleTrigger } from '@animate-ui/react/primitives/radix-ui/collapsible';
+import { AutoHeight } from '@animate-ui/react/primitives/effects/auto-height';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { ArrowDown01 } from '@/components/animate-ui/icons/hugeicons/arrow-down-01';
+import { CheckmarkCircle02 } from '@/components/animate-ui/icons/hugeicons/checkmark-circle-02';
+import { Copy01 } from '@/components/animate-ui/icons/hugeicons/copy-01';
+import { Play } from '@/components/animate-ui/icons/hugeicons/play';
+import { Search01 } from '@/components/animate-ui/icons/hugeicons/search-01';
 import { useNavigate } from 'react-router-dom';
 import { useLiveStore } from '@/store/liveStore';
 import { useAppStore } from '@/store/appStore';
@@ -42,6 +50,23 @@ function parseAsset(line: string): { host: string; role?: string; impact?: strin
 const PRIORITY_PILL: Record<Exclude<Priority, 'IMMEDIATE'>, string> = {
   NEXT: 'at-pill--next', 'FOLLOW-UP': 'at-pill--followup',
 };
+
+/** Secondary section of the sheet, closed by default. */
+function DetailSection({ title, children }: { title: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <Collapsible className="at-details">
+      <AnimateIcon animateOnHover asChild>
+        <CollapsibleTrigger type="button" className="at-details__trigger">
+          <span>{title}</span>
+          <ArrowDown01 size={16} aria-hidden="true" className="at-details__chevron" />
+        </CollapsibleTrigger>
+      </AnimateIcon>
+      <CollapsibleContent>
+        <div className="at-details__body">{children}</div>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
 
 export function AlertDetails({ alert: stored, onAcknowledge, onResolve, onReopen, onUpdateStatus }: AlertDetailsProps) {
   const navigate = useNavigate();
@@ -92,9 +117,9 @@ export function AlertDetails({ alert: stored, onAcknowledge, onResolve, onReopen
 
   // The primary block's button advances the real workflow when there is a next step; otherwise it copies the action.
   const primaryButton = alert.status === 'OPEN'
-    ? { label: 'Acknowledge alert', icon: <CheckCircle size={15} />, run: () => onAcknowledge(alert.id) }
+    ? { label: 'Acknowledge alert', icon: <CheckmarkCircle02 size={15} aria-hidden="true" />, run: () => onAcknowledge(alert.id) }
     : alert.status === 'ACKNOWLEDGED'
-      ? { label: 'Start investigation (in progress)', icon: <PlayCircle size={15} />, run: () => onUpdateStatus(alert.id, 'IN_PROGRESS') }
+      ? { label: 'Start investigation (in progress)', icon: <Play size={15} aria-hidden="true" />, run: () => onUpdateStatus(alert.id, 'IN_PROGRESS') }
       : null;
 
   const activityHref = alert.activity_id
@@ -137,17 +162,23 @@ export function AlertDetails({ alert: stored, onAcknowledge, onResolve, onReopen
             <div className="at-primary__buttons">
               {primaryButton ? (
                 <>
-                  <button type="button" className="at-btn at-btn--primary" onClick={primaryButton.run}>
-                    {primaryButton.icon} {primaryButton.label}
-                  </button>
-                  <button type="button" className="at-btn" onClick={() => copyAction(primary)} title="Copy this action to the clipboard">
-                    <Copy size={14} /> Copy
-                  </button>
+                  <AnimateIcon animateOnHover asChild>
+                    <button type="button" className="at-btn at-btn--primary" onClick={primaryButton.run}>
+                      {primaryButton.icon} {primaryButton.label}
+                    </button>
+                  </AnimateIcon>
+                  <AnimateIcon animateOnHover asChild>
+                    <button type="button" className="at-btn" onClick={() => copyAction(primary)} title="Copy this action to the clipboard">
+                      <Copy01 size={14} aria-hidden="true" /> Copy
+                    </button>
+                  </AnimateIcon>
                 </>
               ) : (
-                <button type="button" className="at-btn at-btn--primary" onClick={() => copyAction(primary)}>
-                  <Copy size={15} /> Copy action
-                </button>
+                <AnimateIcon animateOnHover asChild>
+                  <button type="button" className="at-btn at-btn--primary" onClick={() => copyAction(primary)}>
+                    <Copy01 size={15} aria-hidden="true" /> Copy action
+                  </button>
+                </AnimateIcon>
               )}
             </div>
           </section>
@@ -200,83 +231,81 @@ export function AlertDetails({ alert: stored, onAcknowledge, onResolve, onReopen
           </section>
         )}
 
-        {/* (d) Secondary context — collapsed by default */}
-        <div>
+        {/* (d) Secondary context — collapsed by default. A status change can add a row (e.g. "Acknowledged"),
+            so the group animates its height; it must not be shrunk by the scrolling flex column. */}
+        <AutoHeight style={{ flexShrink: 0 }}>
           {alert.explanation && (
-            <details className="at-details">
-              <summary>Explanation</summary>
-              <div className="at-details__body">
-                <div className="at-insight">{alert.explanation}</div>
-              </div>
-            </details>
+            <DetailSection title="Explanation">
+              <div className="at-insight">{alert.explanation}</div>
+            </DetailSection>
           )}
 
-          <details className="at-details">
-            <summary>Entity context &amp; timeline</summary>
-            <div className="at-details__body">
-              <dl className="at-kv">
-                <div><dt>Source IP</dt><dd className="at-mono">{alert.source_ip || '-'}</dd></div>
-                <div><dt>Destination IP</dt><dd className="at-mono">{alert.destination_ip || '-'}</dd></div>
-                <div><dt>Protocol</dt><dd>{alert.protocol || '-'}</dd></div>
-                <div><dt>Category</dt><dd>{alert.category.replace(/_/g, ' ')}</dd></div>
-                <div><dt>Confidence</dt><dd style={{ color: toneColor(tone) }}>{alert.confidence}%</dd></div>
-                <div>
-                  <dt>Events</dt>
-                  <dd title={alert.activity_id ? 'Similar packets are grouped into one activity; further packets update this alert instead of creating new ones.' : undefined}>
-                    {alert.event_count.toLocaleString()}{alert.activity_id && <span className="at-muted"> → 1 alert</span>}
-                  </dd>
-                </div>
-                <div><dt>First seen</dt><dd>{formatTime(alert.first_seen)}</dd></div>
-                <div><dt>Last seen</dt><dd>{formatTime(alert.last_seen)}</dd></div>
-                <div><dt>Created</dt><dd>{formatTime(alert.created_at)}</dd></div>
-                {alert.acknowledged_at && <div><dt>Acknowledged</dt><dd>{formatTime(alert.acknowledged_at)}</dd></div>}
-                {alert.assigned_to && <div><dt>Assigned to</dt><dd>{alert.assigned_to}</dd></div>}
-                {alert.activity_id && <div><dt>Grouped activity</dt><dd className="at-mono">{alert.activity_id}</dd></div>}
-              </dl>
-            </div>
-          </details>
+          <DetailSection title={<>Entity context &amp; timeline</>}>
+            <dl className="at-kv">
+              <div><dt>Source IP</dt><dd className="at-mono">{alert.source_ip || '-'}</dd></div>
+              <div><dt>Destination IP</dt><dd className="at-mono">{alert.destination_ip || '-'}</dd></div>
+              <div><dt>Protocol</dt><dd>{alert.protocol || '-'}</dd></div>
+              <div><dt>Category</dt><dd>{alert.category.replace(/_/g, ' ')}</dd></div>
+              <div><dt>Confidence</dt><dd style={{ color: toneColor(tone) }}>{alert.confidence}%</dd></div>
+              <div>
+                <dt>Events</dt>
+                <dd title={alert.activity_id ? 'Similar packets are grouped into one activity; further packets update this alert instead of creating new ones.' : undefined}>
+                  {alert.event_count.toLocaleString()}{alert.activity_id && <span className="at-muted"> → 1 alert</span>}
+                </dd>
+              </div>
+              <div><dt>First seen</dt><dd>{formatTime(alert.first_seen)}</dd></div>
+              <div><dt>Last seen</dt><dd>{formatTime(alert.last_seen)}</dd></div>
+              <div><dt>Created</dt><dd>{formatTime(alert.created_at)}</dd></div>
+              {alert.acknowledged_at && <div><dt>Acknowledged</dt><dd>{formatTime(alert.acknowledged_at)}</dd></div>}
+              {alert.assigned_to && <div><dt>Assigned to</dt><dd>{alert.assigned_to}</dd></div>}
+              {alert.activity_id && <div><dt>Grouped activity</dt><dd className="at-mono">{alert.activity_id}</dd></div>}
+            </dl>
+          </DetailSection>
 
           {((alert.evidence && alert.evidence.length > 0) || (alert.tags && alert.tags.length > 0)) && (
-            <details className="at-details">
-              <summary>Evidence{alert.tags?.length ? ' & tags' : ''}</summary>
-              <div className="at-details__body">
-                {alert.evidence && alert.evidence.length > 0 && (
-                  <ul className="at-evidence">
-                    {alert.evidence.map((ev, i) => <li key={i}>{ev}</li>)}
-                  </ul>
-                )}
-                {alert.tags && alert.tags.length > 0 && (
-                  <div className="at-tags">
-                    {alert.tags.map((tag, i) => <span key={`${i}-${tag}`} className="at-pill at-pill--neutral">{tag}</span>)}
-                  </div>
-                )}
-              </div>
-            </details>
+            <DetailSection title={<>Evidence{alert.tags?.length ? ' & tags' : ''}</>}>
+              {alert.evidence && alert.evidence.length > 0 && (
+                <ul className="at-evidence">
+                  {alert.evidence.map((ev, i) => <li key={i}>{ev}</li>)}
+                </ul>
+              )}
+              {alert.tags && alert.tags.length > 0 && (
+                <div className="at-tags">
+                  {alert.tags.map((tag, i) => <span key={`${i}-${tag}`} className="at-pill at-pill--neutral">{tag}</span>)}
+                </div>
+              )}
+            </DetailSection>
           )}
-        </div>
+        </AutoHeight>
       </div>
 
       {/* (e) Sticky workflow footer */}
       <div className="at-det__footer">
         <div className={`at-det__footer-row${alert.status === 'ACKNOWLEDGED' ? '' : ' at-det__footer-row--single'}`}>
           {alert.status === 'OPEN' && (
-            <button type="button" className={`at-btn at-btn--block${footerPrimary}`} onClick={() => onAcknowledge(alert.id)}>
-              <CheckCircle size={15} /> Acknowledge alert
-            </button>
+            <AnimateIcon animateOnHover asChild>
+              <button type="button" className={`at-btn at-btn--block${footerPrimary}`} onClick={() => onAcknowledge(alert.id)}>
+                <CheckmarkCircle02 size={15} aria-hidden="true" /> Acknowledge alert
+              </button>
+            </AnimateIcon>
           )}
           {alert.status === 'ACKNOWLEDGED' && (
-            <button type="button" className={`at-btn at-btn--block${footerPrimary}`} onClick={() => onUpdateStatus(alert.id, 'IN_PROGRESS')}>
-              <PlayCircle size={15} /> Mark in progress
-            </button>
+            <AnimateIcon animateOnHover asChild>
+              <button type="button" className={`at-btn at-btn--block${footerPrimary}`} onClick={() => onUpdateStatus(alert.id, 'IN_PROGRESS')}>
+                <Play size={15} aria-hidden="true" /> Mark in progress
+              </button>
+            </AnimateIcon>
           )}
           {(alert.status === 'IN_PROGRESS' || alert.status === 'ACKNOWLEDGED') && (
-            <button
-              type="button"
-              className={`at-btn at-btn--block${alert.status === 'IN_PROGRESS' ? footerPrimary : ''}`}
-              onClick={() => onResolve(alert.id)}
-            >
-              <CheckCircle size={15} /> Resolve alert
-            </button>
+            <AnimateIcon animateOnHover asChild>
+              <button
+                type="button"
+                className={`at-btn at-btn--block${alert.status === 'IN_PROGRESS' ? footerPrimary : ''}`}
+                onClick={() => onResolve(alert.id)}
+              >
+                <CheckmarkCircle02 size={15} aria-hidden="true" /> Resolve alert
+              </button>
+            </AnimateIcon>
           )}
           {alert.status === 'RESOLVED' && (
             <button type="button" className="at-btn at-btn--block" onClick={() => onReopen(alert.id)}>
@@ -286,10 +315,12 @@ export function AlertDetails({ alert: stored, onAcknowledge, onResolve, onReopen
         </div>
 
         <div className={`at-det__footer-row${activityHref ? '' : ' at-det__footer-row--single'}`}>
-          <button type="button" className="at-btn at-btn--block" onClick={handleInvestigate} disabled={!hasSourceIp}
-            title={hasSourceIp ? `Investigate ${alert.source_ip}` : 'No source IP recorded'}>
-            <Search size={15} /> Investigate entity
-          </button>
+          <AnimateIcon animateOnHover asChild>
+            <button type="button" className="at-btn at-btn--block" onClick={handleInvestigate} disabled={!hasSourceIp}
+              title={hasSourceIp ? `Investigate ${alert.source_ip}` : 'No source IP recorded'}>
+              <Search01 size={15} aria-hidden="true" /> Investigate entity
+            </button>
+          </AnimateIcon>
           {activityHref && (
             <button type="button" className="at-btn at-btn--block" onClick={() => navigate(activityHref)} title={`View grouped activity ${alert.activity_id}`}>
               <Layers size={15} /> View activity

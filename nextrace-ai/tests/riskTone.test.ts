@@ -83,8 +83,8 @@ test('the hex tones of the WebGL graph are the dark-theme variables', () => {
 test('a tone stays readable on the faint tints that components lay behind it', () => {
   // [tone share of the tint, surfaces under it]: top-bar pill, active entity row, matched packet row; timeline pills.
   const tints: Record<string, [number, string[]][]> = {
-    ':root': [[0.06, ['#FFFFFF']], [0.04, ['#FFFFFF', '#F8FAFC']]],
-    '[data-theme="dark"]': [[0.06, ['#111827', '#0B0F19']]],
+    ':root': [[0.06, ['#FBFDFF']], [0.04, ['#FBFDFF', '#ECF3FD']]],
+    '[data-theme="dark"]': [[0.06, ['#151515', '#0A0A0A']]],
   };
   for (const [selector, cases] of Object.entries(tints)) {
     const v = variables(selector);

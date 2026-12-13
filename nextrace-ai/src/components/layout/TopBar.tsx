@@ -1,6 +1,20 @@
 import { useState, useRef, useEffect, useMemo, Fragment } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Search, Bell, ChevronDown, ChevronUp, Moon, Sun, X, User, Settings, LogOut, ArrowRight, CheckCircle2, HelpCircle, CornerDownLeft } from 'lucide-react';
+import { ChevronDown, ChevronUp, CornerDownLeft } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { AutoHeight } from '@animate-ui/react/primitives/effects/auto-height';
+import { ArrowDown01 } from '@/components/animate-ui/icons/hugeicons/arrow-down-01';
+import { ArrowRight01 } from '@/components/animate-ui/icons/hugeicons/arrow-right-01';
+import { Cancel01 } from '@/components/animate-ui/icons/hugeicons/cancel-01';
+import { CheckmarkCircle02 } from '@/components/animate-ui/icons/hugeicons/checkmark-circle-02';
+import { CircleQuestionMark } from '@/components/animate-ui/icons/hugeicons/circle-question-mark';
+import { Logout01 } from '@/components/animate-ui/icons/hugeicons/logout-01';
+import { Moon02 } from '@/components/animate-ui/icons/hugeicons/moon-02';
+import { Notification01 } from '@/components/animate-ui/icons/hugeicons/notification-01';
+import { Search01 } from '@/components/animate-ui/icons/hugeicons/search-01';
+import { Settings02 } from '@/components/animate-ui/icons/hugeicons/settings-02';
+import { Sun03 } from '@/components/animate-ui/icons/hugeicons/sun-03';
+import { UserRound } from '@/components/animate-ui/icons/hugeicons/user-round';
 import { useAppStore, AppNotification } from '@/store/appStore';
 import { useLiveStore } from '@/store/liveStore';
 import { useAlertStore } from '@/store/alertStore';
@@ -199,80 +213,84 @@ export function TopBar() {
           position: 'relative',
         }}
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            background: searchOpen ? 'var(--bg-card)' : 'var(--bg-input)',
-            border: `1px solid ${searchOpen ? 'var(--primary)' : 'var(--border-default)'}`,
-            borderRadius: 10,
-            padding: '0 14px',
-            height: 40,
-            transition: 'all var(--transition-base)',
-            boxShadow: searchOpen ? '0 0 0 3px var(--primary-glow)' : 'none',
-            cursor: 'text',
-          }}
-          onClick={() => {
-            setSearchOpen(true);
-            setTimeout(() => searchRef.current?.focus(), 50);
-          }}
-        >
-          <Search size={15} color={searchOpen ? 'var(--primary)' : 'var(--text-muted)'} />
-          <input
-            ref={searchRef}
-            value={searchValue}
-            onChange={(e) => setSearchValue(e.target.value)}
-            onKeyDown={onSearchKey}
-            placeholder="Search IPs, activities, alerts, findings, reports… (Enter)"
+        <AnimateIcon animateOnHover asChild>
+          <div
             style={{
-              flex: 1,
-              border: 'none',
-              outline: 'none',
-              background: 'transparent',
-              fontSize: 13,
-              color: 'var(--text-primary)',
-              fontFamily: 'var(--font-sans)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              background: searchOpen ? 'var(--bg-card)' : 'var(--bg-input)',
+              border: `1px solid ${searchOpen ? 'var(--primary)' : 'var(--border-default)'}`,
+              borderRadius: 10,
+              padding: '0 14px',
+              height: 40,
+              transition: 'all var(--transition-base)',
+              boxShadow: searchOpen ? '0 0 0 3px var(--primary-glow)' : 'none',
+              cursor: 'text',
             }}
-          />
-          {searchValue ? (
-            <>
-            {results && results.length > 0 && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginRight: 4, whiteSpace: 'nowrap' }}>
-                  {activeIdx + 1} of {results.length}
-                </span>
-                <button type="button" aria-label="Previous match" title="Previous (↑)" onClick={(e) => { e.stopPropagation(); step(-1); }}
-                  style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 2, display: 'flex' }}>
-                  <ChevronUp size={14} color="var(--text-secondary)" />
-                </button>
-                <button type="button" aria-label="Next match" title="Next (↓)" onClick={(e) => { e.stopPropagation(); step(1); }}
-                  style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 2, display: 'flex' }}>
-                  <ChevronDown size={14} color="var(--text-secondary)" />
-                </button>
-              </div>
-            )}
-            <button onClick={(e) => { e.stopPropagation(); setSearchValue(''); setResults(null); searchRef.current?.focus(); }} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0, display: 'flex' }}>
-              <X size={14} color="var(--text-muted)" />
-            </button>
-            </>
-          ) : (
-            <kbd
+            onClick={() => {
+              setSearchOpen(true);
+              setTimeout(() => searchRef.current?.focus(), 50);
+            }}
+          >
+            <Search01 size={15} color={searchOpen ? 'var(--primary)' : 'var(--text-muted)'} aria-hidden="true" />
+            <input
+              ref={searchRef}
+              value={searchValue}
+              onChange={(e) => setSearchValue(e.target.value)}
+              onKeyDown={onSearchKey}
+              placeholder="Search IPs, activities, alerts, findings, reports… (Enter)"
               style={{
-                fontSize: 10,
-                color: 'var(--text-muted)',
-                background: 'var(--border-subtle)',
-                border: '1px solid var(--border-default)',
-                borderRadius: 4,
-                padding: '2px 6px',
-                fontFamily: 'var(--font-mono)',
-                whiteSpace: 'nowrap',
+                flex: 1,
+                border: 'none',
+                outline: 'none',
+                background: 'transparent',
+                fontSize: 13,
+                color: 'var(--text-primary)',
+                fontFamily: 'var(--font-sans)',
               }}
-            >
-              Ctrl K
-            </kbd>
-          )}
-        </div>
+            />
+            {searchValue ? (
+              <>
+              {results && results.length > 0 && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginRight: 4, whiteSpace: 'nowrap' }}>
+                    {activeIdx + 1} of {results.length}
+                  </span>
+                  <button type="button" aria-label="Previous match" title="Previous (↑)" onClick={(e) => { e.stopPropagation(); step(-1); }}
+                    style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 2, display: 'flex' }}>
+                    <ChevronUp size={14} color="var(--text-secondary)" />
+                  </button>
+                  <button type="button" aria-label="Next match" title="Next (↓)" onClick={(e) => { e.stopPropagation(); step(1); }}
+                    style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 2, display: 'flex' }}>
+                    <ChevronDown size={14} color="var(--text-secondary)" />
+                  </button>
+                </div>
+              )}
+              <AnimateIcon animateOnHover asChild>
+              <button onClick={(e) => { e.stopPropagation(); setSearchValue(''); setResults(null); searchRef.current?.focus(); }} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0, display: 'flex' }}>
+                  <Cancel01 size={14} color="var(--text-muted)" aria-hidden="true" />
+                </button>
+            </AnimateIcon>
+              </>
+            ) : (
+              <kbd
+                style={{
+                  fontSize: 10,
+                  color: 'var(--text-muted)',
+                  background: 'var(--border-subtle)',
+                  border: '1px solid var(--border-default)',
+                  borderRadius: 4,
+                  padding: '2px 6px',
+                  fontFamily: 'var(--font-mono)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                Ctrl K
+              </kbd>
+            )}
+          </div>
+        </AnimateIcon>
 
         {results && (
           <div
@@ -282,47 +300,49 @@ export function TopBar() {
               boxShadow: 'var(--shadow-lg)', zIndex: 200, overflow: 'hidden',
             }}
           >
-            {results.length === 0 ? (
-              <div style={{ padding: '18px 16px', fontSize: 13, color: 'var(--text-muted)', textAlign: 'center' }}>
-                No results found for “{searchedFor}”
-              </div>
-            ) : (
-              <>
-                <div ref={resultsRef} style={{ maxHeight: 360, overflowY: 'auto', padding: 4, position: 'relative' }}>
-                  {results.map((r, i) => (
-                    <button
-                      key={`${r.kind}-${r.href}-${r.title}-${i}`}
-                      type="button"
-                      data-idx={i}
-                      onMouseEnter={() => setActiveIdx(i)}
-                      onClick={() => openResult(r)}
-                      style={{
-                        width: '100%', display: 'flex', alignItems: 'flex-start', gap: 10, textAlign: 'left',
-                        padding: '8px 10px', borderRadius: 8, border: 'none', cursor: 'pointer',
-                        background: i === activeIdx ? 'var(--primary-light)' : 'transparent',
-                      }}
-                    >
-                      <span style={{
-                        flexShrink: 0, marginTop: 1, fontSize: 10, fontWeight: 700, letterSpacing: 0.3, textTransform: 'uppercase',
-                        color: KIND_COLOR[r.kind], background: `color-mix(in srgb, ${KIND_COLOR[r.kind]} 10%, transparent)`, borderRadius: 4, padding: '2px 6px', minWidth: 58, textAlign: 'center',
-                      }}>{r.kind}</span>
-                      <span style={{ minWidth: 0, flex: 1 }}>
-                        <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {highlight(r.title, tokens)}
-                        </span>
-                        <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {highlight(r.subtitle, tokens)}
-                        </span>
-                      </span>
-                      {i === activeIdx && <CornerDownLeft size={13} color="var(--text-muted)" style={{ flexShrink: 0, marginTop: 3 }} />}
-                    </button>
-                  ))}
+            <AutoHeight style={{ overflow: 'clip' }}>
+              {results.length === 0 ? (
+                <div style={{ padding: '18px 16px', fontSize: 13, color: 'var(--text-muted)', textAlign: 'center' }}>
+                  No results found for “{searchedFor}”
                 </div>
-                <div style={{ borderTop: '1px solid var(--border-subtle)', padding: '6px 12px', fontSize: 11, color: 'var(--text-muted)', display: 'flex', gap: 12 }}>
-                  <span>↑ ↓ move</span><span>Enter open</span><span>Esc close</span>
-                </div>
-              </>
-            )}
+              ) : (
+                <>
+                  <div ref={resultsRef} style={{ maxHeight: 360, overflowY: 'auto', padding: 4, position: 'relative' }}>
+                    {results.map((r, i) => (
+                      <button
+                        key={`${r.kind}-${r.href}-${r.title}-${i}`}
+                        type="button"
+                        data-idx={i}
+                        onMouseEnter={() => setActiveIdx(i)}
+                        onClick={() => openResult(r)}
+                        style={{
+                          width: '100%', display: 'flex', alignItems: 'flex-start', gap: 10, textAlign: 'left',
+                          padding: '8px 10px', borderRadius: 8, border: 'none', cursor: 'pointer',
+                          background: i === activeIdx ? 'var(--primary-light)' : 'transparent',
+                        }}
+                      >
+                        <span style={{
+                          flexShrink: 0, marginTop: 1, fontSize: 10, fontWeight: 700, letterSpacing: 0.3, textTransform: 'uppercase',
+                          color: KIND_COLOR[r.kind], background: `color-mix(in srgb, ${KIND_COLOR[r.kind]} 10%, transparent)`, borderRadius: 4, padding: '2px 6px', minWidth: 58, textAlign: 'center',
+                        }}>{r.kind}</span>
+                        <span style={{ minWidth: 0, flex: 1 }}>
+                          <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {highlight(r.title, tokens)}
+                          </span>
+                          <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {highlight(r.subtitle, tokens)}
+                          </span>
+                        </span>
+                        {i === activeIdx && <CornerDownLeft size={13} color="var(--text-muted)" style={{ flexShrink: 0, marginTop: 3 }} />}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ borderTop: '1px solid var(--border-subtle)', padding: '6px 12px', fontSize: 11, color: 'var(--text-muted)', display: 'flex', gap: 12 }}>
+                    <span>↑ ↓ move</span><span>Enter open</span><span>Esc close</span>
+                  </div>
+                </>
+              )}
+            </AutoHeight>
           </div>
         )}
       </div>
@@ -333,62 +353,66 @@ export function TopBar() {
       <LiveIndicator />
 
       {/* Guided tour of the current page */}
-      <button
-        type="button"
-        onClick={() => startTour(pathname, pathname === '/')}
-        title="Take a tour of this page"
-        aria-label="Take a tour of this page"
-        style={{ width: 38, height: 38, borderRadius: 10, border: '1px solid var(--border-default)', background: 'var(--bg-card)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-      >
-        <HelpCircle size={16} color="var(--text-secondary)" />
-      </button>
+      <AnimateIcon animateOnHover asChild>
+        <button
+          type="button"
+          onClick={() => startTour(pathname, pathname === '/')}
+          title="Take a tour of this page"
+          aria-label="Take a tour of this page"
+          style={{ width: 38, height: 38, borderRadius: 10, border: '1px solid var(--border-default)', background: 'var(--bg-card)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+        >
+          <CircleQuestionMark size={16} color="var(--text-secondary)" aria-hidden="true" />
+        </button>
+      </AnimateIcon>
 
       {/* Notifications */}
       <div ref={notifRef} data-tour="notifications" style={{ position: 'relative' }}>
-        <button
-          onClick={() => { setNotifPanelOpen(!notifPanelOpen); setUserMenuOpen(false); }}
-          title={activeAlertsBadge > 0 ? `${activeAlertsBadge} active alerts` : 'Notifications'}
-          style={{
-            position: 'relative',
-            width: 38,
-            height: 38,
-            borderRadius: 10,
-            border: '1px solid var(--border-default)',
-            background: notifPanelOpen ? 'var(--primary-light)' : 'var(--bg-card)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            cursor: 'pointer',
-            transition: 'all var(--transition-fast)',
-          }}
-        >
-          <Bell size={16} color={notifPanelOpen ? 'var(--primary)' : 'var(--text-secondary)'} />
-          {activeAlertsBadge > 0 && (
-            <span
-              style={{
-                position: 'absolute',
-                top: -3,
-                right: -3,
-                minWidth: 18,
-                height: 18,
-                padding: '0 4px',
-                background: toneColor(badgeTone),
-                color: ON_TONE,
-                borderRadius: 999,
-                fontSize: 10,
-                fontWeight: 800,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                border: '2px solid white',
-                boxShadow: `0 1px 4px ${toneMix(badgeTone, 40)}`,
-                lineHeight: 1,
-              }}
-            >
-              {activeAlertsBadge > 9 ? '9+' : activeAlertsBadge}
-            </span>
-          )}
-        </button>
+        <AnimateIcon animateOnHover asChild>
+          <button
+            onClick={() => { setNotifPanelOpen(!notifPanelOpen); setUserMenuOpen(false); }}
+            title={activeAlertsBadge > 0 ? `${activeAlertsBadge} active alerts` : 'Notifications'}
+            style={{
+              position: 'relative',
+              width: 38,
+              height: 38,
+              borderRadius: 10,
+              border: '1px solid var(--border-default)',
+              background: notifPanelOpen ? 'var(--primary-light)' : 'var(--bg-card)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              transition: 'all var(--transition-fast)',
+            }}
+          >
+            <Notification01 size={16} color={notifPanelOpen ? 'var(--primary)' : 'var(--text-secondary)'} aria-hidden="true" />
+            {activeAlertsBadge > 0 && (
+              <span
+                style={{
+                  position: 'absolute',
+                  top: -3,
+                  right: -3,
+                  minWidth: 18,
+                  height: 18,
+                  padding: '0 4px',
+                  background: toneColor(badgeTone),
+                  color: ON_TONE,
+                  borderRadius: 999,
+                  fontSize: 10,
+                  fontWeight: 800,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  border: '2px solid var(--bg-card)',
+                  boxShadow: `0 1px 4px ${toneMix(badgeTone, 40)}`,
+                  lineHeight: 1,
+                }}
+              >
+                {activeAlertsBadge > 9 ? '9+' : activeAlertsBadge}
+              </span>
+            )}
+          </button>
+        </AnimateIcon>
 
         {notifPanelOpen && (
           <div
@@ -406,190 +430,198 @@ export function TopBar() {
               overflow: 'hidden',
             }}
           >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '14px 16px',
-                borderBottom: '1px solid var(--border-subtle)',
-                background: 'var(--bg-workspace)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>
-                  Security Alerts
-                </span>
-                {activeAlertsBadge > 0 ? (
-                  <span style={{
-                    fontSize: 10,
-                    background: toneTint(badgeTone),
-                    color: toneColor(badgeTone),
-                    padding: '1px 6px',
-                    borderRadius: 999,
-                    fontWeight: 700,
-                  }}>
-                    {activeAlertsBadge} active
-                  </span>
-                ) : (
-                  <span style={{
-                    fontSize: 10,
-                    background: 'rgba(16,185,129,0.1)',
-                    color: 'var(--color-live)',
-                    padding: '1px 6px',
-                    borderRadius: 999,
-                    fontWeight: 700,
-                  }}>
-                    {runNotifications.length === 0 ? 'None this run' : 'All read'}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div style={{ maxHeight: 380, overflowY: 'auto' }}>
-              {runNotifications.length > 0 ? (
-                runNotifications.map((n) => (
-                  <div
-                    key={n.id}
-                    onClick={() => handleNotificationClick(n)}
-                    style={{
-                      display: 'flex',
-                      gap: '12px',
-                      padding: '12px 16px',
-                      borderBottom: '1px solid var(--border-subtle)',
-                      background: n.read ? 'transparent' : 'rgba(99,102,241,0.03)',
-                      transition: 'background var(--transition-fast)',
-                      cursor: 'pointer',
-                    }}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-workspace)')}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = n.read ? 'transparent' : 'rgba(99,102,241,0.03)')}
-                  >
-                    <div
-                      style={{
-                        width: 9,
-                        height: 9,
-                        borderRadius: '50%',
-                        background: n.read ? 'var(--border-default)' : toneColor(severityTone(n.severity)),
-                        marginTop: 4,
-                        flexShrink: 0,
-                        boxShadow: n.read ? 'none' : `0 0 6px ${toneColor(severityTone(n.severity))}`,
-                      }}
-                    />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                        <div style={{
-                          fontSize: 13,
-                          fontWeight: n.read ? 500 : 700,
-                          color: 'var(--text-primary)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap'
-                        }}>
-                          {n.title}
-                        </div>
-                        <span style={{
-                          fontSize: 9,
-                          fontWeight: 800,
-                          textTransform: 'uppercase',
-                          color: toneColor(severityTone(n.severity)),
-                          background: toneTint(severityTone(n.severity)),
-                          padding: '1px 5px',
-                          borderRadius: 4,
-                          flexShrink: 0
-                        }}>
-                          {n.severity}
-                        </span>
-                      </div>
-                      <div style={{
-                        fontSize: 12,
-                        color: 'var(--text-muted)',
-                        marginTop: 2,
-                        lineHeight: 1.4,
-                        display: '-webkit-box',
-                        WebkitLineClamp: 2,
-                        WebkitBoxOrient: 'vertical',
-                        overflow: 'hidden',
-                      }}>
-                        {n.desc}
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{n.time}</span>
-                        {n.status && (
-                          <span style={{
-                            fontSize: 10,
-                            fontWeight: 700,
-                            color: n.status === 'RESOLVED' ? toneColor('ok') : n.status === 'OPEN' ? 'var(--text-primary)' : 'var(--text-secondary)',
-                          }}>
-                            {n.status}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                  <CheckCircle2 size={24} color="var(--color-live)" style={{ margin: '0 auto 8px' }} />
-                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>No active notifications</div>
-                  <div style={{ fontSize: 12, marginTop: 2 }}>No alerts in the current run.</div>
-                </div>
-              )}
-            </div>
-
-            {/* Footer with Alert Page Redirect */}
-            <div style={{
-              padding: '10px 16px',
-              borderTop: '1px solid var(--border-subtle)',
-              background: 'var(--bg-workspace)',
-              textAlign: 'center',
-            }}>
-              <button
-                onClick={() => {
-                  setNotifPanelOpen(false);
-                  navigate('/alerts');
-                }}
+            <AutoHeight style={{ overflow: 'clip' }}>
+              <div
                 style={{
-                  fontSize: 12,
-                  fontWeight: 600,
-                  color: 'var(--primary)',
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
+                  display: 'flex',
+                  justifyContent: 'space-between',
                   alignItems: 'center',
-                  gap: 6,
+                  padding: '14px 16px',
+                  borderBottom: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-workspace)',
                 }}
               >
-                <span>Go to Alert Management Center</span>
-                <ArrowRight size={13} />
-              </button>
-            </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>
+                    Security Alerts
+                  </span>
+                  {activeAlertsBadge > 0 ? (
+                    <span style={{
+                      fontSize: 10,
+                      background: toneTint(badgeTone),
+                      color: toneColor(badgeTone),
+                      padding: '1px 6px',
+                      borderRadius: 999,
+                      fontWeight: 700,
+                    }}>
+                      {activeAlertsBadge} active
+                    </span>
+                  ) : (
+                    <span style={{
+                      fontSize: 10,
+                      background: 'rgba(16,185,129,0.1)',
+                      color: 'var(--color-live)',
+                      padding: '1px 6px',
+                      borderRadius: 999,
+                      fontWeight: 700,
+                    }}>
+                      {runNotifications.length === 0 ? 'None this run' : 'All read'}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div style={{ maxHeight: 380, overflowY: 'auto' }}>
+                {runNotifications.length > 0 ? (
+                  runNotifications.map((n) => (
+                    <div
+                      key={n.id}
+                      onClick={() => handleNotificationClick(n)}
+                      style={{
+                        display: 'flex',
+                        gap: '12px',
+                        padding: '12px 16px',
+                        borderBottom: '1px solid var(--border-subtle)',
+                        background: n.read ? 'transparent' : 'rgba(99,102,241,0.03)',
+                        transition: 'background var(--transition-fast)',
+                        cursor: 'pointer',
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-workspace)')}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = n.read ? 'transparent' : 'rgba(99,102,241,0.03)')}
+                    >
+                      <div
+                        style={{
+                          width: 9,
+                          height: 9,
+                          borderRadius: '50%',
+                          background: n.read ? 'var(--border-default)' : toneColor(severityTone(n.severity)),
+                          marginTop: 4,
+                          flexShrink: 0,
+                          boxShadow: n.read ? 'none' : `0 0 6px ${toneColor(severityTone(n.severity))}`,
+                        }}
+                      />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                          <div style={{
+                            fontSize: 13,
+                            fontWeight: n.read ? 500 : 700,
+                            color: 'var(--text-primary)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap'
+                          }}>
+                            {n.title}
+                          </div>
+                          <span style={{
+                            fontSize: 9,
+                            fontWeight: 800,
+                            textTransform: 'uppercase',
+                            color: toneColor(severityTone(n.severity)),
+                            background: toneTint(severityTone(n.severity)),
+                            padding: '1px 5px',
+                            borderRadius: 4,
+                            flexShrink: 0
+                          }}>
+                            {n.severity}
+                          </span>
+                        </div>
+                        <div style={{
+                          fontSize: 12,
+                          color: 'var(--text-muted)',
+                          marginTop: 2,
+                          lineHeight: 1.4,
+                          display: '-webkit-box',
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: 'vertical',
+                          overflow: 'hidden',
+                        }}>
+                          {n.desc}
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{n.time}</span>
+                          {n.status && (
+                            <span style={{
+                              fontSize: 10,
+                              fontWeight: 700,
+                              color: n.status === 'RESOLVED' ? toneColor('ok') : n.status === 'OPEN' ? 'var(--text-primary)' : 'var(--text-secondary)',
+                            }}>
+                              {n.status}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    <CheckmarkCircle02 size={24} color="var(--color-live)" style={{ display: 'block', margin: '0 auto 8px' }} aria-hidden="true" />
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>No active notifications</div>
+                    <div style={{ fontSize: 12, marginTop: 2 }}>No alerts in the current run.</div>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer with Alert Page Redirect */}
+              <div style={{
+                padding: '10px 16px',
+                borderTop: '1px solid var(--border-subtle)',
+                background: 'var(--bg-workspace)',
+                textAlign: 'center',
+              }}>
+                <AnimateIcon animateOnHover asChild>
+                  <button
+                    onClick={() => {
+                      setNotifPanelOpen(false);
+                      navigate('/alerts');
+                    }}
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: 'var(--primary)',
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <span>Go to Alert Management Center</span>
+                    <ArrowRight01 size={13} aria-hidden="true" />
+                  </button>
+                </AnimateIcon>
+              </div>
+            </AutoHeight>
           </div>
         )}
       </div>
 
       {/* Theme Toggle */}
-      <button
-        id="theme-toggle-btn"
-        onClick={toggleTheme}
-        title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-        style={{
-          width: 38,
-          height: 38,
-          borderRadius: 10,
-          border: '1px solid var(--border-default)',
-          background: isDark ? 'rgba(129,140,248,0.1)' : 'var(--bg-card)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          cursor: 'pointer',
-          transition: 'all var(--transition-fast)',
-        }}
-        onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--primary-light)')}
-        onMouseLeave={(e) => (e.currentTarget.style.background = isDark ? 'rgba(129,140,248,0.1)' : 'var(--bg-card)')}
-      >
-        {isDark ? <Sun size={15} color="var(--color-warning)" /> : <Moon size={15} color="var(--text-secondary)" />}
-      </button>
+      <AnimateIcon animateOnHover asChild>
+        <button
+          id="theme-toggle-btn"
+          onClick={toggleTheme}
+          title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          style={{
+            width: 38,
+            height: 38,
+            borderRadius: 10,
+            border: '1px solid var(--border-default)',
+            background: isDark ? 'rgba(129,140,248,0.1)' : 'var(--bg-card)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            transition: 'all var(--transition-fast)',
+          }}
+          onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--primary-light)')}
+          onMouseLeave={(e) => (e.currentTarget.style.background = isDark ? 'rgba(129,140,248,0.1)' : 'var(--bg-card)')}
+        >
+          {isDark
+            ? <Sun03 size={15} color="var(--color-warning)" aria-hidden="true" />
+            : <Moon02 size={15} color="var(--text-secondary)" aria-hidden="true" />}
+        </button>
+      </AnimateIcon>
 
       {/* User Menu */}
       <div ref={userRef} style={{ position: 'relative' }}>
@@ -630,11 +662,9 @@ export function TopBar() {
           <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
             {currentUser?.name || (userRole === 'admin' ? 'Administrator' : 'SOC Analyst')}
           </span>
-          <ChevronDown
-            size={14}
-            color="var(--text-muted)"
-            style={{ transition: 'transform var(--transition-fast)', transform: userMenuOpen ? 'rotate(180deg)' : 'none' }}
-          />
+          <span style={{ display: 'flex', transition: 'transform var(--transition-fast)', transform: userMenuOpen ? 'rotate(180deg)' : 'none' }}>
+            <ArrowDown01 size={14} color="var(--text-muted)" aria-hidden="true" />
+          </span>
         </button>
 
         {userMenuOpen && (
@@ -653,69 +683,74 @@ export function TopBar() {
               overflow: 'hidden',
             }}
           >
-            <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
-              <div style={{ fontSize: 13, fontWeight: 600 }}>
-                {currentUser?.name || (userRole === 'admin' ? 'Administrator' : 'SOC Analyst')}
+            <AutoHeight style={{ overflow: 'clip' }}>
+              <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: 13, fontWeight: 600 }}>
+                  {currentUser?.name || (userRole === 'admin' ? 'Administrator' : 'SOC Analyst')}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                  {currentUser?.email || (userRole === 'admin' ? 'admin@nextrace.ai' : 'analyst@nextrace.ai')}
+                </div>
+                <div style={{ fontSize: 10, color: 'var(--primary)', marginTop: 4, fontWeight: 600 }}>
+                  Role: {currentUser?.role || (userRole === 'admin' ? 'Admin' : 'SOC Analyst')}
+                </div>
               </div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                {currentUser?.email || (userRole === 'admin' ? 'admin@nextrace.ai' : 'analyst@nextrace.ai')}
+              {[
+                { icon: UserRound, label: 'Profile' },
+                { icon: Settings02, label: 'Settings' },
+              ].map(({ icon: Icon, label }) => (
+                <AnimateIcon key={label} animateOnHover asChild>
+                  <button
+                    onClick={() => addToast(`${label} — coming in a future update.`, 'info')}
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '10px',
+                      padding: '10px 14px',
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: 13,
+                      color: 'var(--text-secondary)',
+                      transition: 'background var(--transition-fast)',
+                      textAlign: 'left',
+                    }}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-workspace)')}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = 'none')}
+                  >
+                    <Icon size={14} aria-hidden="true" />
+                    {label}
+                  </button>
+                </AnimateIcon>
+              ))}
+              <div style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                <AnimateIcon animateOnHover asChild>
+                  <button
+                    onClick={() => logout()}
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '10px',
+                      padding: '10px 14px',
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: 13,
+                      color: 'var(--color-critical)',
+                      transition: 'background var(--transition-fast)',
+                      textAlign: 'left',
+                    }}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--color-critical-light)')}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = 'none')}
+                  >
+                    <Logout01 size={14} aria-hidden="true" />
+                    Sign Out
+                  </button>
+                </AnimateIcon>
               </div>
-              <div style={{ fontSize: 10, color: 'var(--primary)', marginTop: 4, fontWeight: 600 }}>
-                Role: {currentUser?.role || (userRole === 'admin' ? 'Admin' : 'SOC Analyst')}
-              </div>
-            </div>
-            {[
-              { icon: User, label: 'Profile' },
-              { icon: Settings, label: 'Settings' },
-            ].map(({ icon: Icon, label }) => (
-              <button
-                key={label}
-                onClick={() => addToast(`${label} — coming in a future update.`, 'info')}
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  padding: '10px 14px',
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: 13,
-                  color: 'var(--text-secondary)',
-                  transition: 'background var(--transition-fast)',
-                  textAlign: 'left',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-workspace)')}
-                onMouseLeave={(e) => (e.currentTarget.style.background = 'none')}
-              >
-                <Icon size={14} />
-                {label}
-              </button>
-            ))}
-            <div style={{ borderTop: '1px solid var(--border-subtle)' }}>
-              <button
-                onClick={() => logout()}
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  padding: '10px 14px',
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: 13,
-                  color: 'var(--color-critical)',
-                  transition: 'background var(--transition-fast)',
-                  textAlign: 'left',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--color-critical-light)')}
-                onMouseLeave={(e) => (e.currentTarget.style.background = 'none')}
-              >
-                <LogOut size={14} />
-                Sign Out
-              </button>
-            </div>
+            </AutoHeight>
           </div>
         )}
       </div>

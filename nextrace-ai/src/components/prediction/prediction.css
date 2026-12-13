@@ -1,0 +1,20 @@
+/* Entity box disclosure ("Vulnerabilities and details"). */
+.ep-details__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-align: left;
+}
+.ep-details__chevron { flex-shrink: 0; transition: transform 200ms ease; }
+.ep-details__trigger[data-state='closed'] .ep-details__chevron { transform: rotate(-90deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ep-details__chevron { transition: none; }
+}

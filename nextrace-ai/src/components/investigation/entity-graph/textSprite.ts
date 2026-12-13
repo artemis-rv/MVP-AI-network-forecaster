@@ -72,15 +72,15 @@ function drawLabel(spec: LabelSpec): { canvas: HTMLCanvasElement; wPx: number; h
   if (!ctx) return { canvas, wPx, hPx };
   ctx.scale(dpr, dpr);
   roundRect(ctx, 0.5, 0.5, wPx - 1, hPx - 1, 4);
-  ctx.fillStyle = 'rgba(8,15,30,0.86)';
+  ctx.fillStyle = 'rgba(10,10,10,0.86)';
   ctx.fill();
   ctx.lineWidth = 1;
-  ctx.strokeStyle = spec.accent ?? 'rgba(100,116,139,0.55)';
+  ctx.strokeStyle = spec.accent ?? 'rgba(117,117,117,0.55)';
   ctx.stroke();
 
   ctx.textBaseline = 'top';
   ctx.font = titleFont;
-  ctx.fillStyle = '#f1f5f9';
+  ctx.fillStyle = '#f4f4f4';
   ctx.fillText(title, padX, padY);
   if (hasLine2) {
     const y = padY + titleSize + lineGap;
@@ -90,13 +90,13 @@ function drawLabel(spec: LabelSpec): { canvas: HTMLCanvasElement; wPx: number; h
       ctx.fillStyle = badge.color;
       ctx.fill();
       ctx.font = badgeFont;
-      ctx.fillStyle = '#0b1220';
+      ctx.fillStyle = '#0d0d0d';
       ctx.fillText(badge.text, x + 4, y + 2);
       x += badgeW + 4;
     }
     if (sub) {
       ctx.font = subFont;
-      ctx.fillStyle = '#94a3b8';
+      ctx.fillStyle = '#a3a3a3';
       ctx.fillText(sub, x, y + 1.5);
     }
   }

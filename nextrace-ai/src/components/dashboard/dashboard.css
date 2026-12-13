@@ -1,19 +1,19 @@
 /* ═══════════════════════════════════════════════════════════════════
    Overview Dashboard — scoped design tokens + styles.
-   Everything is scoped to .soc-dashboard (and .soc-tooltip, which is
-   portalled to <body>) so no other page is affected.
+   Everything is scoped to .soc-dashboard or sd- classes so no other
+   page is affected. Hover cards are portalled to <body> and use the
+   global tokens.
    Light values are the default; [data-theme="dark"] overrides them.
 
    Type scale: title 24/600 · section title 14.5/600 · metric 30/600 ·
    body 13.5/450 · meta 12.5/450 · badge 11.5/550.
 ═══════════════════════════════════════════════════════════════════ */
 
-.soc-dashboard,
-.soc-tooltip {
-  --sd-bg-card: #FFFFFF;
-  --sd-bg-elevated: #F8FAFC;
-  --sd-border: #E2E8F0;
-  --sd-border-strong: #E2E8F0;
+.soc-dashboard {
+  --sd-bg-card: var(--bg-card);
+  --sd-bg-elevated: var(--bg-elevated);
+  --sd-border: #d5e2f6;
+  --sd-border-strong: #d5e2f6;
   --sd-text-primary: #0F172A;
   --sd-text-secondary: #475569;
   /* Severity and score colours come from the shared risk tones (index.css); --sd-ok is "healthy". */
@@ -31,22 +31,18 @@
   color: var(--sd-text-primary);
 }
 
-[data-theme="dark"] .soc-dashboard,
-[data-theme="dark"] .soc-tooltip {
-  --sd-bg-card: #0F172A;
-  --sd-bg-elevated: #1E293B;
-  --sd-border: #1E293B;
-  --sd-border-strong: #334155;
-  --sd-text-primary: #F1F5F9;
-  --sd-text-secondary: #94A3B8;
+[data-theme="dark"] .soc-dashboard {
+  --sd-bg-card: #121212;
+  --sd-bg-elevated: #212121;
+  --sd-border: #303030;
+  --sd-border-strong: #454545;
+  --sd-text-primary: #F4F4F4;
+  --sd-text-secondary: #A3A3A3;
   --sd-accent: #3B82F6;
   /* White on #3B82F6 is under 4.5:1, so the solid button takes dark text in dark mode. */
-  --sd-on-accent: #020617;
+  --sd-on-accent: #050505;
 }
 
-/* The app layout owns the page background. */
-.app-content:has(> .soc-dashboard) { background: #F1F5F9; }
-[data-theme="dark"] .app-content:has(> .soc-dashboard) { background: #020617; }
 
 .soc-dashboard {
   container-type: inline-size;
@@ -239,17 +235,15 @@
 .sd-kpi-value[data-text="true"] { font-size: 24px; display: flex; align-items: center; }
 .sd-kpi-caption { font-size: 12.5px; color: var(--sd-text-secondary); margin-top: auto; }
 
-.soc-tooltip { position: fixed; z-index: 9999; width: 230px; pointer-events: none; }
-.sd-tooltip-box { background: var(--sd-bg-card); border: 1px solid var(--sd-border-strong); border-radius: 8px; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16); padding: 10px 12px; display: flex; flex-direction: column; gap: 5px; }
-.sd-tooltip-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12.5px; }
-.sd-tooltip-row > span:first-child { color: var(--sd-text-secondary); }
-.sd-tooltip-row > span:last-child { display: flex; align-items: center; gap: 6px; flex-shrink: 0; white-space: nowrap; font-weight: 600; text-align: right; }
-.sd-tooltip-row > span.sd-tooltip-long:last-child { flex-shrink: 1; white-space: normal; overflow-wrap: anywhere; max-width: 140px; }
+/* Highlight dot inside a KPI hover card */
+.nx-hovercard .sd-dot { display: inline-block; margin-right: 6px; }
+/* Focusable figure that opens a hover card */
+.sd-figure { border-radius: 8px; }
 
 /* ── Tables (entities, reports) ─────────────────────────────────── */
 .sd-table-wrap { overflow-x: auto; }
 .sd-table { width: 100%; border-collapse: collapse; text-align: left; }
-.sd-table th { padding: 6px 10px; font-size: 12.5px; font-weight: 450; color: var(--sd-text-secondary); border-bottom: 1px solid var(--sd-border); white-space: nowrap; }
+.sd-table th { background: color-mix(in srgb, var(--sd-text-primary) 5%, transparent); padding: 6px 10px; font-size: 12.5px; font-weight: 450; color: var(--sd-text-secondary); border-bottom: 1px solid var(--sd-border); white-space: nowrap; }
 .sd-table td { padding: 9px 10px; border-bottom: 1px solid var(--sd-border); vertical-align: middle; }
 .sd-table tbody tr:last-child td { border-bottom: none; }
 .sd-table tbody tr[tabindex] { cursor: pointer; }
@@ -270,21 +264,12 @@
   font-size: 12.5px;
 }
 .sd-search::placeholder { color: var(--sd-text-secondary); }
-.sd-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
-.sd-tabs button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--sd-text-secondary);
-  font-family: inherit;
-  font-size: 12.5px;
-  cursor: pointer;
-}
-.sd-tabs button[aria-pressed="true"] { background: var(--sd-bg-elevated); border-color: var(--sd-border-strong); color: var(--sd-text-primary); font-weight: 600; }
+.sd-entity-panel { padding-top: 8px; }
+.sd-entity-panel .nx-pager-row { padding: 10px 0 0; }
+/* The tab strip and the height animation clip outside outlines, so focus rings sit inside */
+.soc-dashboard .nx-tab:focus-visible,
+.soc-dashboard .sd-table tbody tr:focus-visible,
+.soc-dashboard .sd-tactics button:focus-visible { outline-offset: -2px; }
 
 /* ── Attack categories ──────────────────────────────────────────── */
 .sd-tactics { display: flex; flex-direction: column; list-style: none; }
@@ -319,7 +304,14 @@
   font-family: inherit;
   cursor: pointer;
 }
+.sd-collapse-inner { padding-top: 12px; }
+.sd-collapse-inner .nx-pager-row { padding: 10px 0 0; }
+
+/* Expand / collapse chevrons */
+.sd-chevron { display: inline-flex; transition: transform 200ms ease-out; }
+.sd-disclosure[data-state="open"] .sd-chevron { transform: rotate(90deg); }
+.sd-expand[aria-expanded="true"] .sd-chevron { transform: rotate(180deg); }
 
 @media (prefers-reduced-motion: reduce) {
-  .soc-dashboard *, .soc-tooltip * { transition: none !important; animation: none !important; }
+  .soc-dashboard * { transition: none !important; animation: none !important; }
 }

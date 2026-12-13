@@ -1,9 +1,14 @@
 import { useState } from 'react';
 import { 
-  Search, Plus, 
-  Edit2, Power, X, Check, KeyRound, Shield, Trash2
+  Search,
+  Edit2, Power, Check, KeyRound, Shield, Trash2
 } from 'lucide-react';
 import { useAppStore, UserAccount } from '@/store/appStore';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { Cancel01 } from '@/components/animate-ui/icons/hugeicons/cancel-01';
+import { UserRound } from '@/components/animate-ui/icons/hugeicons/user-round';
+import { Pager } from '@/components/ui/motion/Pager';
+import { usePaged } from '@/components/ui/motion/usePaged';
 
 export function UserManagementPage() {
   const { users, addUser, updateUser, toggleUserStatus, deleteUser, currentUser, addToast } = useAppStore();
@@ -17,6 +22,7 @@ export function UserManagementPage() {
     (roleFilter === 'ALL' || u.role === roleFilter) &&
     (u.name.toLowerCase().includes(search.toLowerCase()) || u.email.toLowerCase().includes(search.toLowerCase()))
   );
+  const paged = usePaged(filteredUsers, 10);
 
   const handleSaveUser = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -45,6 +51,7 @@ export function UserManagementPage() {
         status,
       });
       addToast(`Created user account for ${name} (${email})`, 'success');
+      paged.setPage(Number.MAX_SAFE_INTEGER); // new accounts are appended; usePaged clamps to the last page
     }
     setIsModalOpen(false);
     setEditingUser(null);
@@ -83,12 +90,14 @@ export function UserManagementPage() {
               Live directory of accounts authorized to sign in to NextRace AI ({users.length} registered users).
             </p>
           </div>
-          <button 
-            onClick={() => { setEditingUser(null); setIsModalOpen(true); }}
-            style={{ background: 'var(--primary)', color: 'white', border: 'none', padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
-          >
-            <Plus size={16} /> Add User
-          </button>
+          <AnimateIcon animateOnHover asChild>
+            <button 
+              onClick={() => { setEditingUser(null); setIsModalOpen(true); }}
+              style={{ background: 'var(--primary)', color: 'white', border: 'none', padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
+            >
+              <UserRound size={16} aria-hidden="true" /> Add User
+            </button>
+          </AnimateIcon>
         </div>
 
         {/* Filters */}
@@ -99,13 +108,13 @@ export function UserManagementPage() {
               type="text" 
               placeholder="Search by name or email..." 
               value={search}
-              onChange={e => setSearch(e.target.value)}
+              onChange={e => { setSearch(e.target.value); paged.setPage(1); }}
               style={{ width: '100%', padding: '10px 12px 10px 36px', borderRadius: 8, border: '1px solid var(--border-default)', background: 'var(--bg-card)', color: 'var(--text-primary)', outline: 'none' }}
             />
           </div>
           <select 
             value={roleFilter}
-            onChange={e => setRoleFilter(e.target.value as any)}
+            onChange={e => { setRoleFilter(e.target.value as any); paged.setPage(1); }}
             style={{ padding: '10px 16px', borderRadius: 8, border: '1px solid var(--border-default)', background: 'var(--bg-card)', color: 'var(--text-primary)', outline: 'none', cursor: 'pointer' }}
           >
             <option value="ALL">All Roles ({users.length})</option>
@@ -131,10 +140,10 @@ export function UserManagementPage() {
               </tr>
             </thead>
             <tbody>
-              {filteredUsers.map((u, i) => {
+              {paged.pageItems.map((u, i) => {
                 const isCurrent = currentUser?.id === u.id;
                 return (
-                  <tr key={u.id} style={{ borderBottom: i === filteredUsers.length - 1 ? 'none' : '1px solid var(--border-subtle)', background: 'var(--bg-card)' }}>
+                  <tr key={u.id} style={{ borderBottom: i === paged.pageItems.length - 1 ? 'none' : '1px solid var(--border-subtle)', background: 'var(--bg-card)' }}>
                     <td style={{ padding: '16px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <div style={{
@@ -221,6 +230,12 @@ export function UserManagementPage() {
               })}
             </tbody>
           </table>
+          {paged.pageCount > 1 && (
+            <div className="nx-pager-row" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+              <span className="nx-pager-row__count">{paged.first}–{paged.last} of {paged.total} accounts</span>
+              <Pager page={paged.page} pageCount={paged.pageCount} onChange={paged.setPage} label="User accounts pages" />
+            </div>
+          )}
         </div>
       </div>
 
@@ -230,17 +245,19 @@ export function UserManagementPage() {
           <form onSubmit={handleSaveUser} style={{ background: 'var(--bg-card)', width: 440, borderRadius: 12, boxShadow: '0 10px 25px rgba(0,0,0,0.6)', overflow: 'hidden' }}>
             <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--bg-workspace)' }}>
               <h2 style={{ fontSize: 16, fontWeight: 700, margin: 0 }}>{editingUser ? 'Edit User Credentials' : 'Add New User'}</h2>
-              <button type="button" onClick={() => setIsModalOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><X size={18} /></button>
+              <AnimateIcon animateOnHover asChild>
+                <button type="button" aria-label="Close" onClick={() => setIsModalOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}><Cancel01 size={18} aria-hidden="true" /></button>
+              </AnimateIcon>
             </div>
             
             <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div>
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>Full Name</label>
-                <input name="name" required defaultValue={editingUser?.name} placeholder="e.g. John Doe" style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-default)', outline: 'none', boxSizing: 'border-box' }} />
+                <input name="name" required defaultValue={editingUser?.name} placeholder="e.g. John Doe" style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-default)', background: 'var(--bg-input)', color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box' }} />
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>Email Address (Login Username)</label>
-                <input name="email" type="email" required defaultValue={editingUser?.email} placeholder="e.g. john@nextrace.ai" style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-default)', outline: 'none', boxSizing: 'border-box' }} />
+                <input name="email" type="email" required defaultValue={editingUser?.email} placeholder="e.g. john@nextrace.ai" style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-default)', background: 'var(--bg-input)', color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box' }} />
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
@@ -252,20 +269,20 @@ export function UserManagementPage() {
                   defaultValue={editingUser?.password || ''} 
                   placeholder={editingUser ? 'Leave blank or enter new password' : 'Enter password (e.g. soc123)'} 
                   required={!editingUser}
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-default)', outline: 'none', boxSizing: 'border-box', fontFamily: 'monospace' }} 
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-default)', background: 'var(--bg-input)', color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box', fontFamily: 'monospace' }} 
                 />
               </div>
               <div style={{ display: 'flex', gap: 16 }}>
                 <div style={{ flex: 1 }}>
                   <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>Role</label>
-                  <select name="role" defaultValue={editingUser?.role || 'SOC Analyst'} style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-default)', outline: 'none', boxSizing: 'border-box' }}>
+                  <select name="role" defaultValue={editingUser?.role || 'SOC Analyst'} style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-default)', background: 'var(--bg-input)', color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box' }}>
                     <option value="SOC Analyst">SOC Analyst</option>
                     <option value="Admin">Admin</option>
                   </select>
                 </div>
                 <div style={{ flex: 1 }}>
                   <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>Status</label>
-                  <select name="status" defaultValue={editingUser?.status || 'Active'} style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-default)', outline: 'none', boxSizing: 'border-box' }}>
+                  <select name="status" defaultValue={editingUser?.status || 'Active'} style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-default)', background: 'var(--bg-input)', color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box' }}>
                     <option value="Active">Active</option>
                     <option value="Disabled">Disabled</option>
                   </select>

@@ -8,10 +8,10 @@
 ═══════════════════════════════════════════════════════════════════ */
 
 .soc-live {
-  --lm-bg-card: #FFFFFF;
-  --lm-bg-elevated: #F8FAFC;
-  --lm-border: #E2E8F0;
-  --lm-border-strong: #E2E8F0;
+  --lm-bg-card: var(--bg-card);
+  --lm-bg-elevated: var(--bg-elevated);
+  --lm-border: #d5e2f6;
+  --lm-border-strong: #d5e2f6;
   --lm-text-primary: #0F172A;
   --lm-text-secondary: #475569;
   /* Severity colours come from the shared risk tones (index.css); --lm-ok is "healthy". */
@@ -33,19 +33,18 @@
 
 [data-theme="dark"] .soc-live {
   color-scheme: dark;
-  --lm-bg-card: #0F172A;
-  --lm-bg-elevated: #1E293B;
-  --lm-border: #1E293B;
-  --lm-border-strong: #334155;
-  --lm-text-primary: #F1F5F9;
-  --lm-text-secondary: #94A3B8;
+  --lm-bg-card: #121212;
+  --lm-bg-elevated: #212121;
+  --lm-border: #303030;
+  --lm-border-strong: #454545;
+  --lm-text-primary: #F4F4F4;
+  --lm-text-secondary: #A3A3A3;
   --lm-accent: #3B82F6;
-  --lm-on-accent: #020617;
+  --lm-on-accent: #050505;
 }
 
 /* The app layout owns the page background. */
-.app-content:has(> .soc-live) { background: #F1F5F9; padding-bottom: 16px; }
-[data-theme="dark"] .app-content:has(> .soc-live) { background: #020617; }
+.app-content:has(> .route-frame > .soc-live) { padding-bottom: 16px; }
 
 .soc-live :focus-visible {
   outline: 2px solid var(--lm-accent);
@@ -139,7 +138,7 @@
 .lm-meta dt { color: var(--lm-text-secondary); }
 .lm-meta dd { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* A LIVE-YYYYMMDD-HHMMSS run id fits; the longer client id shown before a first start is cut short. */
-.lm-meta dd[title] { max-width: 20ch; overflow: hidden; text-overflow: ellipsis; }
+.lm-meta dd.lm-meta__id { max-width: 20ch; overflow: hidden; text-overflow: ellipsis; }
 @container (min-width: 960px) {
   .lm-meta { grid-template-columns: repeat(3, auto); gap: 4px 32px; }
 }
@@ -184,6 +183,8 @@
   border-radius: 6px; border: 1px solid var(--lm-border-strong); background: var(--lm-bg-card);
   color: var(--lm-text-secondary); cursor: pointer;
 }
+.lm-toggle__chevron { transition: transform 180ms ease; }
+.lm-toggle[aria-expanded="true"] .lm-toggle__chevron { transform: rotate(90deg); }
 .lm-cell-toggle { cursor: pointer; }
 .lm-cell-toggle:hover .lm-toggle { color: var(--lm-text-primary); border-color: var(--lm-text-secondary); }
 
@@ -214,7 +215,9 @@
 .lm-sub { font-size: 12.5px; color: var(--lm-text-secondary); font-variant-numeric: tabular-nums; }
 
 /* ── Expanded row ───────────────────────────────────────────────── */
-.lm-detail > td { padding: 4px 16px 16px 60px; background: var(--lm-bg-elevated); border-bottom: 1px solid var(--lm-border-strong); }
+/* The cell has no box of its own, so a closed row takes no height; spacing sits on the animated body. */
+.lm-detail > td { padding: 0; background: var(--lm-bg-elevated); }
+.lm-detail__body { padding: 4px 16px 16px 60px; border-bottom: 1px solid var(--lm-border-strong); }
 .lm-reason { max-width: 80ch; margin-bottom: 12px; overflow-wrap: anywhere; }
 .lm-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 20px; margin-bottom: 14px; }
 .lm-facts dt { font-size: 12.5px; color: var(--lm-text-secondary); }
@@ -231,6 +234,10 @@
 .lm-packets .lm-p-size { width: 70px; }
 .lm-detail__actions { display: flex; justify-content: flex-end; margin-top: 12px; }
 
+/* ── Activity pages ─────────────────────────────────────────────── */
+/* Controls start on the left so the floating chat button does not cover them. */
+.lm-pager { flex-shrink: 0; justify-content: flex-start; padding-right: 72px; border-top: 1px solid var(--lm-border-strong); }
+
 /* ── Empty states ───────────────────────────────────────────────── */
 .lm-empty { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; text-align: center; }
 .lm-empty__title { font-size: 15px; font-weight: 600; }
@@ -238,7 +245,7 @@
 
 /* Very short windows: let the page scroll rather than squeeze the table away. */
 @media (max-height: 640px) {
-  .app-content:has(> .soc-live) { overflow-y: auto; }
+  .app-content:has(> .route-frame > .soc-live) { overflow-y: auto; }
   .lm-panel { flex: 1 0 360px; }
 }
 

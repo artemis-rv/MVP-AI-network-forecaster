@@ -1,0 +1,16 @@
+/* Report preview page: collapsible section headers. */
+.rp-section__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 14px 20px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.rp-section__trigger:focus-visible { outline-offset: -2px; }
+.rp-section__chevron { display: inline-flex; color: var(--text-muted); transform: rotate(-90deg); transition: transform 0.2s ease; }
+.rp-section__trigger[data-state='open'] .rp-section__chevron { transform: none; }
+@media (prefers-reduced-motion: reduce) { .rp-section__chevron { transition: none; } }

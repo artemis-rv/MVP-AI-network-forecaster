@@ -2,7 +2,10 @@
 // The code blocks are static text: no typing effect, no highlighter.
 
 import { useState } from 'react';
-import { Check, Copy, ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react';
+import { ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { CheckmarkCircle02 } from '@/components/animate-ui/icons/hugeicons/checkmark-circle-02';
+import { Copy01 } from '@/components/animate-ui/icons/hugeicons/copy-01';
 import type { EvidenceIntegrity, HistoricalResult } from '@/types/historical';
 import type { ResourceIndicator } from './overviewIndicators';
 import { Disclosure } from './Disclosure';
@@ -21,14 +24,16 @@ function CodeBlock({ title, text, empty }: { title: string; text: string; empty:
       <figcaption>
         <span>{title}</span>
         {text && (
-          <button type="button" aria-label={`Copy ${title}`} onClick={() => {
-            navigator.clipboard.writeText(text).then(() => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2000);
-            });
-          }}>
-            {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />} {copied ? 'Copied' : 'Copy'}
-          </button>
+          <AnimateIcon animateOnHover asChild>
+            <button type="button" aria-label={`Copy ${title}`} onClick={() => {
+              navigator.clipboard.writeText(text).then(() => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+              });
+            }}>
+              {copied ? <CheckmarkCircle02 size={14} aria-hidden="true" /> : <Copy01 size={14} aria-hidden="true" />} {copied ? 'Copied' : 'Copy'}
+            </button>
+          </AnimateIcon>
         )}
       </figcaption>
       <pre tabIndex={0}><code>{text || empty}</code></pre>

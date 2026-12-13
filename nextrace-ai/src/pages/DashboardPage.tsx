@@ -118,6 +118,7 @@ export function DashboardPage() {
         <div className="sd-area-severity">
           <SeverityBreakdown
             alertStats={stats}
+            alerts={alerts}
             onSeverityClick={sev => openAlerts(`/alerts?severity=${sev}`)}
             onAllAlertsClick={() => openAlerts('/alerts?severity=ALL')}
           />

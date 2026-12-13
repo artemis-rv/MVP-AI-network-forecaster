@@ -7,7 +7,10 @@ import {
   Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore,
   type CSSProperties, type ErrorInfo, type ReactNode,
 } from 'react';
-import { ArrowRight, Crosshair, Maximize2, Minus, Plus, Search, X } from 'lucide-react';
+import { ArrowRight, Crosshair, Maximize2, Minus, Plus } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { Cancel01 } from '@/components/animate-ui/icons/hugeicons/cancel-01';
+import { Search01 } from '@/components/animate-ui/icons/hugeicons/search-01';
 import type { LiveNode, LiveEdge } from '@/types/live';
 import type { ForecastResult } from '@/types/forecast';
 import { forecastTone, toneColor, toneMix, toneTint } from '@/lib/riskTone';
@@ -295,7 +298,7 @@ export function LiveEntityGraph({
         {webgl && graph.nodes.length > 0 && (
           <>
             {legendKinds.length > 0 && (
-              <div style={{ ...canvasNote, right: 10, top: 10, zIndex: 4, maxWidth: '46%', padding: '5px 9px', background: 'rgba(15,23,42,0.82)', pointerEvents: 'none' }}>
+              <div style={{ ...canvasNote, right: 10, top: 10, zIndex: 4, maxWidth: '46%', padding: '5px 9px', background: 'rgba(18,18,18,0.82)', pointerEvents: 'none' }}>
                 <EntitySymbolLegend kinds={legendKinds} onDark style={{ gap: '3px 11px', justifyContent: 'flex-end' }} />
               </div>
             )}
@@ -304,31 +307,35 @@ export function LiveEntityGraph({
               <button type="button" aria-label="Zoom out" title="Zoom out" style={canvasButton} onClick={() => apiRef.current?.zoom(0.8)}><Minus size={14} /></button>
               <button type="button" aria-label="Recentre" title="Recentre" style={canvasButton} onClick={() => apiRef.current?.recenter()}><Maximize2 size={13} /></button>
               {focusIp && (
-                <button type="button" style={{ ...canvasButton, width: 'auto', padding: '0 9px', gap: 5 }} onClick={() => onNodeSelect?.('')}>
-                  <X size={13} />Clear selection
-                </button>
+                <AnimateIcon animateOnHover asChild>
+                  <button type="button" style={{ ...canvasButton, width: 'auto', padding: '0 9px', gap: 5 }} onClick={() => onNodeSelect?.('')}>
+                    <Cancel01 size={13} aria-hidden="true" />Clear selection
+                  </button>
+                </AnimateIcon>
               )}
             </div>
 
             {cue && (
               // Clicking retargets or removes this button under the pointer, so no mouseleave follows: end the hover here.
-              <button type="button" onClick={() => { onNodeHover(null); onNodeSelect?.(cue.ip); }}
-                onMouseEnter={() => onNodeHover(cue.id)} onMouseLeave={() => onNodeHover(null)}
-                style={{
-                  position: 'absolute', right: 10, bottom: 10, zIndex: 5, display: 'flex', alignItems: 'center', gap: 9,
-                  padding: '8px 14px', borderRadius: 10, cursor: 'pointer', textAlign: 'left',
-                  background: cue.id === graph.nextId ? nextColor : '#1E293B',
-                  color: cue.id === graph.nextId ? '#0B1120' : COLORS.text,
-                  border: `1px solid ${cue.id === graph.nextId ? nextColor : '#475569'}`,
-                }}>
-                <Search size={16} />
-                <span>
-                  <span style={{ display: 'block', fontSize: 13, fontWeight: 800 }}>
-                    Investigate <span style={{ fontFamily: 'var(--font-mono)' }}>{cue.ip}</span>
+              <AnimateIcon animateOnHover asChild>
+                <button type="button" onClick={() => { onNodeHover(null); onNodeSelect?.(cue.ip); }}
+                  onMouseEnter={() => onNodeHover(cue.id)} onMouseLeave={() => onNodeHover(null)}
+                  style={{
+                    position: 'absolute', right: 10, bottom: 10, zIndex: 5, display: 'flex', alignItems: 'center', gap: 9,
+                    padding: '8px 14px', borderRadius: 10, cursor: 'pointer', textAlign: 'left',
+                    background: cue.id === graph.nextId ? nextColor : '#212121',
+                    color: cue.id === graph.nextId ? '#0C0C0C' : COLORS.text,
+                    border: `1px solid ${cue.id === graph.nextId ? nextColor : '#4d4d4d'}`,
+                  }}>
+                  <Search01 size={16} aria-hidden="true" />
+                  <span>
+                    <span style={{ display: 'block', fontSize: 13, fontWeight: 800 }}>
+                      Investigate <span style={{ fontFamily: 'var(--font-mono)' }}>{cue.ip}</span>
+                    </span>
+                    <span style={{ display: 'block', fontSize: 10, fontWeight: 600, opacity: 0.8 }}>{cue.reason}</span>
                   </span>
-                  <span style={{ display: 'block', fontSize: 10, fontWeight: 600, opacity: 0.8 }}>{cue.reason}</span>
-                </span>
-              </button>
+                </button>
+              </AnimateIcon>
             )}
 
             {(notHost || unreachable || (forwardPreview && !graph.links.some(l => l.kind === 'forward'))) && (
@@ -350,7 +357,9 @@ export function LiveEntityGraph({
           <div role="dialog" aria-label={`Hosts in ${group.ip}`} style={{ ...canvasNote, right: 10, top: 10, maxHeight: '60%', overflowY: 'auto', zIndex: 6, minWidth: 170 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
               <strong style={{ color: COLORS.text }}>{group.ip}</strong>
-              <button type="button" aria-label="Close host list" style={{ ...canvasButton, marginLeft: 'auto', width: 22, height: 22 }} onClick={() => setGroupId(null)}><X size={12} /></button>
+              <AnimateIcon animateOnHover asChild>
+                <button type="button" aria-label="Close host list" style={{ ...canvasButton, marginLeft: 'auto', width: 22, height: 22 }} onClick={() => setGroupId(null)}><Cancel01 size={12} aria-hidden="true" /></button>
+              </AnimateIcon>
             </div>
             {group.members.map(ip => (
               <button key={ip} type="button" onClick={() => { setGroupId(null); onNodeSelect?.(ip); }} style={rowButton}>{ip}</button>
@@ -377,7 +386,7 @@ function HostList({ graph, reason, selectedIp, onSelect }: {
       <p role="status" style={{ marginTop: 0 }}>{reason}</p>
       {hosts.map(h => (
         <button key={h.ip} type="button" aria-pressed={h.ip === selectedIp} onClick={() => onSelect(h.ip)}
-          style={{ ...rowButton, display: 'flex', justifyContent: 'space-between', gap: 12, background: h.ip === selectedIp ? '#1E293B' : 'transparent' }}>
+          style={{ ...rowButton, display: 'flex', justifyContent: 'space-between', gap: 12, background: h.ip === selectedIp ? '#212121' : 'transparent' }}>
           <span>{h.ip}</span>
           <span style={{ color: h.role === 'next' || h.role === 'afterNext' ? nextColorOf(graph) : h.role === 'victim' || h.role === 'compromised' ? COLORS.victim : h.role === 'attacker' ? COLORS.suspicious : COLORS.textMuted }}>
             {h.role === 'next' && <Crosshair size={11} style={{ marginRight: 4, verticalAlign: -1 }} />}
@@ -394,12 +403,12 @@ const centred: CSSProperties = {
 };
 const canvasButton: CSSProperties = {
   display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, borderRadius: 7, cursor: 'pointer',
-  border: '1px solid #334155', background: 'rgba(15,23,42,0.9)', color: '#CBD5E1', fontSize: 11,
+  border: '1px solid #363636', background: 'rgba(18,18,18,0.9)', color: '#D4D4D4', fontSize: 11,
 };
 const canvasNote: CSSProperties = {
-  position: 'absolute', padding: '7px 10px', borderRadius: 8, border: '1px solid #334155', background: 'rgba(15,23,42,0.94)', color: '#CBD5E1', fontSize: 11,
+  position: 'absolute', padding: '7px 10px', borderRadius: 8, border: '1px solid #363636', background: 'rgba(18,18,18,0.94)', color: '#D4D4D4', fontSize: 11,
 };
 const rowButton: CSSProperties = {
   display: 'block', width: '100%', textAlign: 'left', padding: '4px 6px', borderRadius: 5, border: 'none', cursor: 'pointer',
-  background: 'transparent', color: '#E2E8F0', fontSize: 12, fontFamily: 'var(--font-mono)',
+  background: 'transparent', color: '#E5E5E5', fontSize: 12, fontFamily: 'var(--font-mono)',
 };

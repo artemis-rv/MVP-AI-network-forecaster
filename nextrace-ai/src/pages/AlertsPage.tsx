@@ -2,7 +2,10 @@ import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAlertStore } from '@/store/alertStore';
 import { useAppStore } from '@/store/appStore';
-import { ShieldAlert, AlertCircle, AlertTriangle, List, Search as SearchIcon, RefreshCw } from 'lucide-react';
+import { ShieldAlert, AlertCircle, AlertTriangle, List, Search as SearchIcon } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { Refresh } from '@/components/animate-ui/icons/hugeicons/refresh';
+import { HoverFacts, HoverInfo } from '@/components/ui/motion/HoverInfo';
 import { AlertTable } from '@/components/alerts/AlertTable';
 import { AlertDetailsDrawer } from '@/components/alerts/AlertDetailsDrawer';
 import '@/components/alerts/alertsTriage.css';
@@ -36,6 +39,9 @@ export function AlertsPage() {
 
   const activeFiltersCount = Object.values(filters).filter(v => v !== '').length;
 
+  // Extra figures for the KPI hover cards, all from the alert stats.
+  const share = (n: number) => (stats?.total ? `${Math.round((n / stats.total) * 100)}%` : '—');
+
   return (
     <div className="alerts-triage at-page">
       {/* Header */}
@@ -49,17 +55,21 @@ export function AlertsPage() {
           </div>
           <p className="at-subtitle">Security Alert Management &amp; Triage Center</p>
         </div>
-        <button
-          type="button"
-          className="at-btn"
-          onClick={async () => {
-            await Promise.all([fetchAlerts(), fetchStats()]);
-            addToast('Alert list refreshed', 'success');
-          }}
-        >
-          <RefreshCw size={14} style={{ animation: loading ? 'spin 1s linear infinite' : 'none' }} />
-          Refresh
-        </button>
+        <AnimateIcon animateOnHover asChild>
+          <button
+            type="button"
+            className="at-btn"
+            onClick={async () => {
+              await Promise.all([fetchAlerts(), fetchStats()]);
+              addToast('Alert list refreshed', 'success');
+            }}
+          >
+            <span aria-hidden="true" style={{ display: 'inline-flex', animation: loading ? 'spin 1s linear infinite' : 'none' }}>
+              <Refresh size={14} />
+            </span>
+            Refresh
+          </button>
+        </AnimateIcon>
       </header>
 
       {/* Summary cards — first visual priority; each one is a filter shortcut */}
@@ -67,21 +77,29 @@ export function AlertsPage() {
         <KpiCard
           title="Critical" tone="critical" count={stats?.critical || 0} icon={<AlertCircle size={16} />}
           hint="Severity filter" alarm
+          details={stats ? [['Share of all alerts', share(stats.critical)], ['All alerts', stats.total]] : []}
+          detailsHint="Click to list only critical alerts."
           onClick={() => setFilter('severity', 'CRITICAL')} active={filters.severity === 'CRITICAL'}
         />
         <KpiCard
           title="High" tone="high" count={stats?.high || 0} icon={<AlertTriangle size={16} />}
           hint="Severity filter"
+          details={stats ? [['Share of all alerts', share(stats.high)], ['All alerts', stats.total]] : []}
+          detailsHint="Click to list only high-severity alerts."
           onClick={() => setFilter('severity', 'HIGH')} active={filters.severity === 'HIGH'}
         />
         <KpiCard
           title="Open" tone="open" count={stats?.open || 0} icon={<ShieldAlert size={16} />}
           hint="Awaiting triage"
+          details={stats ? [['Acknowledged', stats.acknowledged], ['In progress', stats.in_progress], ['Resolved', stats.resolved]] : []}
+          detailsHint="Click to list only open alerts."
           onClick={() => setFilter('status', 'OPEN')} active={filters.status === 'OPEN'}
         />
         <KpiCard
           title="Total Alerts" tone="total" count={stats?.total || 0} icon={<List size={16} />}
           hint="Clear all filters"
+          details={stats ? [['Critical', stats.critical], ['High', stats.high], ['Medium', stats.medium], ['Low', stats.low]] : []}
+          detailsHint="Click to clear every filter."
           onClick={resetFilters} active={activeFiltersCount === 0}
         />
       </div>
@@ -157,7 +175,12 @@ export function AlertsPage() {
           ) : loading && alerts.length === 0 ? (
             <div className="at-state">Loading alerts...</div>
           ) : (
-            <AlertTable alerts={alerts} selectedId={selectedAlertId} onSelect={selectAlert} />
+            <AlertTable
+              alerts={alerts}
+              selectedId={selectedAlertId}
+              onSelect={selectAlert}
+              resetKey={Object.values(filters).join('|')}
+            />
           )}
         </div>
       </section>
@@ -169,26 +192,29 @@ export function AlertsPage() {
 
 type KpiTone = 'critical' | 'high' | 'open' | 'total';
 
-function KpiCard({ title, tone, count, icon, hint, onClick, active, alarm = false }: {
+function KpiCard({ title, tone, count, icon, hint, details, detailsHint, onClick, active, alarm = false }: {
   title: string; tone: KpiTone; count: number; icon: React.ReactNode; hint: string;
   onClick: () => void; active: boolean; alarm?: boolean;
+  details: [label: string, value: React.ReactNode][]; detailsHint: string;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={`at-kpi at-kpi--${tone}${active ? ' at-kpi--active' : ''}`}
-    >
-      <div className="at-kpi__head">
-        <span className="at-kpi__label">
-          {tone !== 'total' && <span className="at-kpi__dot" aria-hidden />}
-          {title}
-        </span>
-        <span className="at-kpi__icon" aria-hidden>{icon}</span>
-      </div>
-      <div className={`at-kpi__value${alarm && count > 0 ? ' at-kpi__value--alarm' : ''}`}>{count}</div>
-      <div className="at-kpi__hint">{hint}</div>
-    </button>
+    <HoverInfo side="bottom" content={<HoverFacts title={`${title}: ${count}`} rows={details} hint={detailsHint} />}>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={active}
+        className={`at-kpi at-kpi--${tone}${active ? ' at-kpi--active' : ''}`}
+      >
+        <div className="at-kpi__head">
+          <span className="at-kpi__label">
+            {tone !== 'total' && <span className="at-kpi__dot" aria-hidden />}
+            {title}
+          </span>
+          <span className="at-kpi__icon" aria-hidden>{icon}</span>
+        </div>
+        <div className={`at-kpi__value${alarm && count > 0 ? ' at-kpi__value--alarm' : ''}`}>{count}</div>
+        <div className="at-kpi__hint">{hint}</div>
+      </button>
+    </HoverInfo>
   );
 }

@@ -3,11 +3,16 @@
 // packets that make up that activity (red). "Only this host" works like a display filter.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { Cancel01 } from '@/components/animate-ui/icons/hugeicons/cancel-01';
+import { Pager } from '@/components/ui/motion/Pager';
+import { usePaged } from '@/components/ui/motion/usePaged';
 import type { PacketEvent } from '@/types/live';
 import type { GroupedActivity } from '@/lib/activityGrouping';
 import { activityPortLabel, packetMatchesActivity } from './attackRoles';
 import { severityTone, toneColor, toneMix } from '@/lib/riskTone';
+
+const PAGE_SIZE = 25;
 
 type Row = PacketEvent & { id?: string; matched: boolean; host: boolean; fromSamples?: boolean };
 
@@ -49,14 +54,26 @@ export function PacketStreamPanel({ events, entityIp, activity, allActivities, o
     : rows;
   const isHit = (r: Row) => (activity ? r.matched : r.host);
 
-  // Bring the first highlighted packet into view when a new activity is chosen — scrolling only the
-  // table, not the page (the page itself is scrolled to this panel by the caller).
+  const paged = usePaged(visible, PAGE_SIZE);
+  const { setPage } = paged;
+
+  // A new highlight (activity or host) opens the page holding its first packet.
+  const jumpKey = `${activity?.id ?? ''}|${entityIp ?? ''}`;
+  const [jumpedKey, setJumpedKey] = useState<string | null>(null);
+  if (jumpKey !== jumpedKey) {
+    setJumpedKey(jumpKey);
+    const first = visible.findIndex(isHit);
+    setPage(first < 0 ? 1 : Math.floor(first / PAGE_SIZE) + 1);
+  }
+
+  // Then bring that packet into view — scrolling only the table, not the page (the page itself is
+  // scrolled to this panel by the caller).
   useEffect(() => {
     const box = scrollRef.current, row = firstMatchRef.current;
-    if (!box || !row || (!activity && !entityIp)) return;
+    if (!box || !row) return;
     const header = box.querySelector('thead')?.getBoundingClientRect().height ?? 0;
     box.scrollTo({ top: Math.max(0, row.offsetTop - header), behavior: 'smooth' });
-  }, [activity?.id, entityIp]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [jumpedKey]);
 
   let firstMatchAssigned = false;
   // Highlighted packets take the severity of the chosen activity.
@@ -72,7 +89,7 @@ export function PacketStreamPanel({ events, entityIp, activity, allActivities, o
             {' '}· {hostCount} of {rows.length} packet{rows.length === 1 ? '' : 's'}
           </span>
           <label style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={hostOnly} onChange={e => setHostOnly(e.target.checked)} /> Only this host
+            <input type="checkbox" checked={hostOnly} onChange={e => { setHostOnly(e.target.checked); setPage(1); }} /> Only this host
           </label>
         </div>
       )}
@@ -85,12 +102,14 @@ export function PacketStreamPanel({ events, entityIp, activity, allActivities, o
             {fromSamples && <span style={{ color: 'var(--text-muted)' }}> (captured samples — older than the live buffer)</span>}
           </span>
           <label style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={matchedOnly} onChange={e => setMatchedOnly(e.target.checked)} /> Highlighted only
+            <input type="checkbox" checked={matchedOnly} onChange={e => { setMatchedOnly(e.target.checked); setPage(1); }} /> Highlighted only
           </label>
-          <button type="button" onClick={onClearActivity} title="Clear highlight" aria-label="Clear highlight"
-            style={{ display: 'flex', padding: 3, borderRadius: 4, border: '1px solid var(--border-subtle)', background: 'var(--bg-card)', color: 'var(--text-muted)', cursor: 'pointer' }}>
-            <X size={11} />
-          </button>
+          <AnimateIcon animateOnHover asChild>
+            <button type="button" onClick={onClearActivity} title="Clear highlight" aria-label="Clear highlight"
+              style={{ display: 'flex', padding: 3, borderRadius: 4, border: '1px solid var(--border-subtle)', background: 'var(--bg-card)', color: 'var(--text-muted)', cursor: 'pointer' }}>
+              <Cancel01 size={11} aria-hidden="true" />
+            </button>
+          </AnimateIcon>
         </div>
       )}
 
@@ -109,7 +128,7 @@ export function PacketStreamPanel({ events, entityIp, activity, allActivities, o
               </tr>
             </thead>
             <tbody>
-              {visible.map((r, i) => {
+              {paged.pageItems.map((r, i) => {
                 const hit = isHit(r);
                 const isFirst = hit && !firstMatchAssigned;
                 if (isFirst) firstMatchAssigned = true;
@@ -135,6 +154,14 @@ export function PacketStreamPanel({ events, entityIp, activity, allActivities, o
           </table>
         )}
       </div>
+
+      {paged.pageCount > 1 && (
+        <div className="nx-pager-row">
+          <span className="nx-pager-row__count">{paged.first}–{paged.last} of {paged.total.toLocaleString()} packets, newest first</span>
+          <Pager page={paged.page} pageCount={paged.pageCount} label="Packet stream pages"
+            onChange={n => { setPage(n); scrollRef.current?.scrollTo({ top: 0 }); }} />
+        </div>
+      )}
     </div>
   );
 }

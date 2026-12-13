@@ -4,7 +4,13 @@
 // region, and the reader's position is held when rows arrive above it.
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Search } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
+import { Root as Collapsible, CollapsibleContent } from '@animate-ui/react/primitives/radix-ui/collapsible';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { Refresh } from '@/components/animate-ui/icons/hugeicons/refresh';
+import { Search01 } from '@/components/animate-ui/icons/hugeicons/search-01';
+import { HoverInfo, HoverFacts } from '@/components/ui/motion/HoverInfo';
+import { Pager } from '@/components/ui/motion/Pager';
 import type { AlertSeverity } from '@/types/alert';
 import {
   type ActivitySample, type GroupedActivity, isActivityActive,
@@ -13,6 +19,9 @@ import {
 
 const SAMPLE_SIZE = 8;
 const FLASH_MS = 2400;
+const PAGE_SIZE = 10;
+/** How long a clicked row is held in place while details open or close (covers the height animation). */
+const SETTLE_MS = 700;
 
 const SEVERITY_LABEL: Record<AlertSeverity, string> = {
   CRITICAL: 'Critical', HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low',
@@ -30,6 +39,8 @@ function snapshot(a: GroupedActivity): OpenRow {
   const packets = [...a.samples].sort((x, y) => y.ts - x.ts).slice(0, SAMPLE_SIZE);
   return { id: a.id, packets, total: a.eventCount, at: Date.now() };
 }
+
+const settleDeadline = () => Date.now() + SETTLE_MS;
 
 function clock(ms: number): string {
   return new Date(ms).toLocaleTimeString('en-US', { hour12: false });
@@ -49,6 +60,9 @@ function portList(a: GroupedActivity): string {
 
 const endpoint = (ip: string, port?: number) => (port ? `${ip}:${port}` : ip);
 
+/** The first few addresses of a long list; the expanded row shows all of them. */
+const listed = (ips: string[]) => `${ips.slice(0, 6).join(', ')}${ips.length > 6 ? ` +${ips.length - 6} more` : ''}`;
+
 export function LiveActivityTable({
   activities, running, paused = false, pausedAt, onSelect, highlight, emptyTitle, emptyBody,
 }: {
@@ -67,12 +81,32 @@ export function LiveActivityTable({
 }) {
   // Ordered by first seen (newest on top) so ongoing activities do not swap places as they update.
   const rows = [...activities].sort((a, b) => b.firstSeen - a.firstSeen || a.id.localeCompare(b.id));
-  const [open, setOpen] = useState<OpenRow | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  /** Packet samples by row. Kept after a row closes, so its details can animate shut. */
+  const [samples, setSamples] = useState<Record<string, OpenRow>>({});
+  /** Row whose page is shown: the open row, or the first row of a later page. Null follows the newest. */
+  const [heldId, setHeldId] = useState<string | null>(null);
+  const [seenHighlight, setSeenHighlight] = useState<string | number | null>(null);
+  // A deep-linked row may be on another page: switch to it before the effect below scrolls to it.
+  if (highlight && highlight.key !== seenHighlight) {
+    const at = rows.findIndex(a => a.id === highlight.id);
+    if (at >= 0) {
+      setSeenHighlight(highlight.key);
+      setHeldId(at >= PAGE_SIZE ? highlight.id : null);
+      if (openId && Math.floor(rows.findIndex(a => a.id === openId) / PAGE_SIZE) !== Math.floor(at / PAGE_SIZE)) setOpenId(null);
+    }
+  }
+  // Newer rows push older ones down, so the page follows the held row instead of swapping it out.
+  const heldAt = heldId ? rows.findIndex(a => a.id === heldId) : -1;
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const page = heldAt < 0 ? 1 : Math.floor(heldAt / PAGE_SIZE) + 1;
+  const first = (page - 1) * PAGE_SIZE;
+  const pageRows = rows.slice(first, first + PAGE_SIZE);
   const scrollRef = useRef<HTMLDivElement>(null);
   /** First row the reader can see and where it sat, so rows arriving above do not move it. */
   const anchor = useRef<{ key: string; top: number } | null>(null);
-  /** Row the analyst has just expanded, until its details have been brought into view. */
-  const reveal = useRef<string | null>(null);
+  /** Clicked row and where it should sit in the viewport while details are still animating. */
+  const pin = useRef<{ key: string; view: number; reveal: boolean; until: number } | null>(null);
 
   const rememberPosition = () => {
     const box = scrollRef.current;
@@ -93,17 +127,34 @@ export function LiveActivityTable({
       const shift = row ? row.offsetTop - held.top : 0;
       if (shift !== 0) box.scrollTop += shift;
     }
-    // After an expand only: if the details end below the fold, bring the row up under the header.
-    if (box && reveal.current) {
-      const row = box.querySelector<HTMLElement>(`tr[data-row-key="${CSS.escape(reveal.current)}"]`);
-      const detail = row?.nextElementSibling as HTMLElement | null | undefined;
-      if (row && detail && detail.offsetTop + detail.offsetHeight > box.scrollTop + box.clientHeight) {
-        box.scrollTop = row.offsetTop - (box.querySelector('thead')?.offsetHeight ?? 0);
-      }
-      reveal.current = null;
-    }
     rememberPosition();
   });
+
+  // Details change the table's height frame by frame: hold the clicked row (or the reader's position)
+  // still, and after an expand bring the row up under the header if the details would end below the fold.
+  const hasRows = rows.length > 0;
+  useEffect(() => {
+    const box = scrollRef.current;
+    const table = box?.querySelector('table');
+    if (!box || !table) return;
+    const observer = new ResizeObserver(() => {
+      const held = pin.current;
+      if (!held || Date.now() > held.until) return;
+      const row = box.querySelector<HTMLElement>(`tr[data-row-key="${CSS.escape(held.key)}"]`);
+      if (!row) return;
+      if (held.reveal) {
+        const body = box.querySelector<HTMLElement>(`[data-detail-body="${CSS.escape(held.key)}"]`);
+        if (!body) return;
+        if (held.view + row.offsetHeight + body.offsetHeight > box.clientHeight) {
+          held.view = box.querySelector('thead')?.offsetHeight ?? 0;
+          held.reveal = false;
+        }
+      }
+      box.scrollTop = row.offsetTop - held.view;
+    });
+    observer.observe(table);
+    return () => observer.disconnect();
+  }, [hasRows]);
 
   // The one scroll the app performs: the analyst followed a link to a particular activity.
   useEffect(() => {
@@ -111,6 +162,7 @@ export function LiveActivityTable({
     const box = scrollRef.current;
     const row = box?.querySelector<HTMLElement>(`tr[data-activity-id="${CSS.escape(highlight.id)}"]`);
     if (!box || !row) return;
+    pin.current = null;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     box.scrollTo({
       top: Math.max(0, row.offsetTop - (box.clientHeight - row.offsetHeight) / 2),
@@ -121,13 +173,30 @@ export function LiveActivityTable({
     return () => { clearTimeout(timer); row.removeAttribute('data-flash'); };
   }, [highlight]);
 
+  const takeSample = (a: GroupedActivity) => setSamples(s => ({ ...s, [a.id]: snapshot(a) }));
+
   const toggle = (a: GroupedActivity, row: HTMLTableRowElement | null) => {
-    const expanding = open?.id !== a.id;
+    const expanding = openId !== a.id;
     // Hold this row still while another row's details open or close above it.
-    if (row) anchor.current = { key: a.id, top: row.offsetTop };
-    reveal.current = expanding ? a.id : null;
-    setOpen(expanding ? snapshot(a) : null);
+    const box = scrollRef.current;
+    if (row && box) {
+      anchor.current = { key: a.id, top: row.offsetTop };
+      pin.current = { key: a.id, view: row.offsetTop - box.scrollTop, reveal: expanding, until: settleDeadline() };
+    }
+    if (expanding) takeSample(a);
+    setOpenId(expanding ? a.id : null);
+    setHeldId(expanding ? a.id : page > 1 ? pageRows[0].id : null);
   };
+
+  const goToPage = (next: number) => {
+    pin.current = null;
+    anchor.current = null;
+    setOpenId(null);
+    setHeldId(next > 1 ? rows[(next - 1) * PAGE_SIZE]?.id ?? null : null);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  };
+
+  const releasePin = () => { pin.current = null; };
 
   if (rows.length === 0) {
     return (
@@ -139,7 +208,8 @@ export function LiveActivityTable({
   }
 
   return (
-    <div ref={scrollRef} className="lm-scroll" onScroll={rememberPosition}>
+    <>
+    <div ref={scrollRef} className="lm-scroll" onScroll={rememberPosition} onWheel={releasePin} onTouchStart={releasePin}>
       <table className="lm-table">
         <thead>
           <tr>
@@ -151,8 +221,9 @@ export function LiveActivityTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map(a => {
-            const expanded = open?.id === a.id;
+          {pageRows.map(a => {
+            const expanded = openId === a.id;
+            const sample = samples[a.id];
             const detailId = `lm-detail-${a.id}`;
             return (
               <Fragment key={a.id}>
@@ -179,25 +250,49 @@ export function LiveActivityTable({
                       aria-label={`${expanded ? 'Hide' : 'Show'} details for ${a.label} (${a.id})`}
                       title={expanded ? 'Hide details' : 'Show details and recent packets'}
                     >
-                      {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                      <ChevronRight size={14} className="lm-toggle__chevron" aria-hidden="true" />
                     </button>
                   </td>
                   <td><span className={`lm-badge lm-badge--${a.severity.toLowerCase()}`}>{SEVERITY_LABEL[a.severity]}</span></td>
                   <td><span className={`lm-confidence lm-confidence--${a.severity.toLowerCase()}`}>{a.confidence}%</span></td>
-                  <td>
-                    {/* The click bubbles to the row, which opens the activity. */}
-                    <button type="button" className="lm-name lm-ellipsis" title={`Open ${a.label} in Attack Prediction`}>{a.label}</button>
-                    <span className="lm-sub lm-ellipsis">{sourceToTarget(a)}</span>
-                  </td>
+                  <HoverInfo
+                    align="start"
+                    content={
+                      <HoverFacts
+                        title={a.label}
+                        rows={[
+                          [a.sources.length > 1 ? 'Sources' : 'Source', listed(a.sources)],
+                          [a.targets.length > 1 ? 'Targets' : 'Target', listed(a.targets)],
+                          ['Protocol', a.protocols.join(', ')],
+                          ['Stage', a.stage],
+                          ['Events', a.eventCount.toLocaleString()],
+                          ['Duration', formatActivityDuration(a.lastSeen - a.firstSeen)],
+                        ]}
+                        hint="Select the row to open it in Attack Prediction."
+                      />
+                    }
+                  >
+                    <td>
+                      {/* The click bubbles to the row, which opens the activity. */}
+                      <button type="button" className="lm-name lm-ellipsis" aria-label={`Open ${a.label} in Attack Prediction`}>{a.label}</button>
+                      <span className="lm-sub lm-ellipsis">{sourceToTarget(a)}</span>
+                    </td>
+                  </HoverInfo>
                   <td>
                     <span className="lm-sub lm-ellipsis">{clock(a.firstSeen)}</span>
                     <span className="lm-sub lm-ellipsis">{running && isActivityActive(a) ? 'Ongoing' : paused && isActivityActive(a, pausedAt) ? 'Paused' : 'Ended'}</span>
                   </td>
                 </tr>
-                {open && expanded && (
+                {sample && (
                   <tr className="lm-detail" id={detailId} data-row-key={`${a.id}:detail`}>
                     <td colSpan={5}>
-                      <Details activity={a} open={open} onRefresh={() => setOpen(snapshot(a))} onInvestigate={() => onSelect(a)} />
+                      <Collapsible open={expanded}>
+                        <CollapsibleContent>
+                          <div className="lm-detail__body" data-detail-body={a.id}>
+                            <Details activity={a} open={sample} onRefresh={() => takeSample(a)} onInvestigate={() => onSelect(a)} />
+                          </div>
+                        </CollapsibleContent>
+                      </Collapsible>
                     </td>
                   </tr>
                 )}
@@ -207,6 +302,15 @@ export function LiveActivityTable({
         </tbody>
       </table>
     </div>
+    {pageCount > 1 && (
+      <div className="nx-pager-row lm-pager">
+        <Pager page={page} pageCount={pageCount} onChange={goToPage} label="Detected activity pages" />
+        <span className="nx-pager-row__count">
+          {first + 1}–{first + pageRows.length} of {rows.length} activities
+        </span>
+      </div>
+    )}
+    </>
   );
 }
 
@@ -244,7 +348,11 @@ function Details({ activity: a, open, onRefresh, onInvestigate }: {
               </span>
             )}
           </div>
-          <button type="button" className="lm-btn lm-btn--small" onClick={onRefresh}>Refresh sample</button>
+          <AnimateIcon animateOnHover asChild>
+            <button type="button" className="lm-btn lm-btn--small" onClick={onRefresh}>
+              <Refresh size={13} aria-hidden="true" /> Refresh sample
+            </button>
+          </AnimateIcon>
         </div>
         {open.packets.length === 0 ? (
           <p className="lm-sub">No packets are retained for this activity.</p>
@@ -262,14 +370,29 @@ function Details({ activity: a, open, onRefresh, onInvestigate }: {
             </thead>
             <tbody>
               {open.packets.map((p, i) => (
-                <tr key={`${p.ts}-${i}`}>
-                  <td>{clock(p.ts)}</td>
-                  <td>{p.protocol}</td>
-                  <td title={endpoint(p.src, p.srcPort)}>{endpoint(p.src, p.srcPort)}</td>
-                  <td title={endpoint(p.dst, p.dstPort)}>{endpoint(p.dst, p.dstPort)}</td>
-                  <td>{p.bytes !== undefined ? `${p.bytes} B` : '—'}</td>
-                  <td title={p.info}>{p.info || '—'}</td>
-                </tr>
+                <HoverInfo
+                  key={`${p.ts}-${i}`}
+                  content={
+                    <HoverFacts
+                      title={`${p.protocol} packet at ${clock(p.ts)}`}
+                      rows={[
+                        ['Source', endpoint(p.src, p.srcPort)],
+                        ['Destination', endpoint(p.dst, p.dstPort)],
+                        ['Size', p.bytes !== undefined ? `${p.bytes} B` : 'Not available'],
+                      ]}
+                      hint={p.info || undefined}
+                    />
+                  }
+                >
+                  <tr>
+                    <td>{clock(p.ts)}</td>
+                    <td>{p.protocol}</td>
+                    <td>{endpoint(p.src, p.srcPort)}</td>
+                    <td>{endpoint(p.dst, p.dstPort)}</td>
+                    <td>{p.bytes !== undefined ? `${p.bytes} B` : '—'}</td>
+                    <td>{p.info || '—'}</td>
+                  </tr>
+                </HoverInfo>
               ))}
             </tbody>
           </table>
@@ -277,9 +400,11 @@ function Details({ activity: a, open, onRefresh, onInvestigate }: {
       </div>
 
       <div className="lm-detail__actions">
-        <button type="button" className="lm-btn" onClick={onInvestigate}>
-          <Search size={14} /> Open in Attack Prediction
-        </button>
+        <AnimateIcon animateOnHover asChild>
+          <button type="button" className="lm-btn" onClick={onInvestigate}>
+            <Search01 size={14} aria-hidden="true" /> Open in Attack Prediction
+          </button>
+        </AnimateIcon>
       </div>
     </>
   );

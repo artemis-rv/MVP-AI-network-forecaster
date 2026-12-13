@@ -4,6 +4,11 @@ import { useEffect } from 'react';
 import { useFindingsStore } from '@/store/findingsStore';
 import { generateSecurityReportPdf } from '@/utils/pdfGenerator';
 import { apiService } from '@/services/api';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { Download01 } from '@/components/animate-ui/icons/hugeicons/download-01';
+import { HoverInfo, HoverFacts } from '@/components/ui/motion/HoverInfo';
+import { Pager } from '@/components/ui/motion/Pager';
+import { usePaged } from '@/components/ui/motion/usePaged';
 
 export function ReportsListPage() {
   const navigate = useNavigate();
@@ -12,6 +17,8 @@ export function ReportsListPage() {
   useEffect(() => {
     fetchReportList();
   }, [fetchReportList]);
+
+  const paged = usePaged(reportList, 10);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
@@ -49,10 +56,24 @@ export function ReportsListPage() {
                 </td>
               </tr>
             ) : (
-              reportList.map((r, i) => (
-                <tr key={r.report_id} style={{ borderBottom: i === reportList.length - 1 ? 'none' : '1px solid var(--border-subtle)', background: 'var(--bg-card)' }}>
+              paged.pageItems.map((r, i) => (
+                <tr key={r.report_id} style={{ borderBottom: i === paged.pageItems.length - 1 ? 'none' : '1px solid var(--border-subtle)', background: 'var(--bg-card)' }}>
                   <td style={{ padding: '16px', fontWeight: 700, color: 'var(--primary)' }}>{r.report_id}</td>
-                  <td style={{ padding: '16px', fontWeight: 600, color: 'var(--text-primary)' }}>{r.title || (r.report_type === 'simulation' ? 'Simulation Report' : r.report_type === 'live' ? 'Live Session Report' : 'Historical Analysis Report')}</td>
+                  <td style={{ padding: '16px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                    <HoverInfo align="start" content={
+                      <HoverFacts
+                        title={r.title || r.report_id}
+                        rows={[
+                          ['Source', r.source_id],
+                          ['Status', r.status],
+                          ['Findings', r.finding_count],
+                          ['Generated', new Date(r.generated_at * 1000).toLocaleString()],
+                        ]}
+                      />
+                    }>
+                      <span tabIndex={0}>{r.title || (r.report_type === 'simulation' ? 'Simulation Report' : r.report_type === 'live' ? 'Live Session Report' : 'Historical Analysis Report')}</span>
+                    </HoverInfo>
+                  </td>
                   <td style={{ padding: '16px' }}>
                     <span style={{ background: 'var(--bg-workspace)', padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
                       {r.report_type === 'live' ? 'live session' : r.report_type}
@@ -72,26 +93,28 @@ export function ReportsListPage() {
                       >
                         <Eye size={14} /> View
                       </button>
-                      <button
-                        onClick={async () => {
-                          const local = useFindingsStore.getState().localReports[r.report_id];
-                          if (local) {
-                            generateSecurityReportPdf(local);
-                            return;
-                          }
-                          try {
-                            const fullReport = await apiService.getReport(r.report_id);
-                            generateSecurityReportPdf(fullReport);
-                          } catch (err) {
-                            console.error("Failed to fetch full report for PDF:", err);
-                            generateSecurityReportPdf({ title: r.title, reportId: r.report_id, generatedAt: r.generated_at });
-                          }
-                        }}
-                        className="btn-export-pdf"
-                        style={{ padding: '6px 14px', fontSize: 12 }}
-                      >
-                        <FileText size={14} /> Export PDF
-                      </button>
+                      <AnimateIcon animateOnHover asChild>
+                        <button
+                          onClick={async () => {
+                            const local = useFindingsStore.getState().localReports[r.report_id];
+                            if (local) {
+                              generateSecurityReportPdf(local);
+                              return;
+                            }
+                            try {
+                              const fullReport = await apiService.getReport(r.report_id);
+                              generateSecurityReportPdf(fullReport);
+                            } catch (err) {
+                              console.error("Failed to fetch full report for PDF:", err);
+                              generateSecurityReportPdf({ title: r.title, reportId: r.report_id, generatedAt: r.generated_at });
+                            }
+                          }}
+                          className="btn-export-pdf"
+                          style={{ padding: '6px 14px', fontSize: 12 }}
+                        >
+                          <Download01 size={14} aria-hidden="true" /> Export PDF
+                        </button>
+                      </AnimateIcon>
                     </div>
                   </td>
                 </tr>
@@ -99,6 +122,12 @@ export function ReportsListPage() {
             )}
           </tbody>
         </table>
+        {paged.pageCount > 1 && (
+          <div className="nx-pager-row" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+            <span className="nx-pager-row__count">{paged.first}–{paged.last} of {paged.total} reports</span>
+            <Pager page={paged.page} pageCount={paged.pageCount} onChange={paged.setPage} label="Reports pages" />
+          </div>
+        )}
       </div>
       </div>
     </div>

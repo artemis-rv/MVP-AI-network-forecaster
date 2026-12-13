@@ -3,16 +3,23 @@
 // click away. Once the strip scrolls out of view a compact bar keeps the narrative and action on screen.
 
 import { useEffect, useRef, useState } from 'react';
+import { AutoHeight } from '@animate-ui/react/primitives/effects/auto-height';
+import { HoverFacts, HoverInfo } from '@/components/ui/motion/HoverInfo';
+import { Pager } from '@/components/ui/motion/Pager';
+import { usePaged } from '@/components/ui/motion/usePaged';
 import type { GroupedActivity } from '@/lib/activityGrouping';
 import { KILL_CHAIN_STAGES, type AffectedAsset, type RecommendedAction, type StageMapEntry } from '@/lib/socPlaybook';
 import { Severity, Tech } from './bits';
 import { Disclosure } from './Disclosure';
+import { PagedList } from './PagedList';
 import { ReportButton } from './ReportButton';
 import { clock, hostSummary, plural, realHosts } from './format';
 import { mostSevere } from './eventActivity';
 
 const PRIORITY_WORD: Record<RecommendedAction['priority'], string> = { Immediate: 'Immediate', Next: 'Next', 'Follow-up': 'Later' };
 const MAX_CHIPS = 2;
+const ACTIONS_PER_PAGE = 5;
+const ASSETS_PER_PAGE = 6;
 
 function target(a: GroupedActivity): string {
   const hosts = realHosts(a.targets);
@@ -44,6 +51,8 @@ export function DecisionStrip({
   const [allAssets, setAllAssets] = useState(false);
   const [past, setPast] = useState(false);
   const sentinel = useRef<HTMLDivElement>(null);
+  const actionPages = usePaged(actions, ACTIONS_PER_PAGE);
+  const assetPages = usePaged(assets, ASSETS_PER_PAGE);
 
   useEffect(() => {
     const el = sentinel.current;
@@ -103,7 +112,15 @@ export function DecisionStrip({
 
           <div className="hpa-do">
             <div className="hpa-label">{action ? 'Do this now' : 'No containment action needed'}</div>
-            {action && <p className="hpa-action" title={leadAction?.rationale}><Tech text={action} /></p>}
+            {leadAction && (
+              <HoverInfo align="start" content={<HoverFacts title="Why this action" hint={leadAction.rationale}
+                rows={[['Priority', PRIORITY_WORD[leadAction.priority]], ['Activities', leadAction.activityIds.join(', ')]]} />}>
+                <p className="hpa-action">
+                  <Tech text={leadAction.action} />
+                  <span className="nx-sr-only"> {leadAction.rationale}</span>
+                </p>
+              </HoverInfo>
+            )}
             <div className="hpa-do-row">
               <ReportButton id="generate-historical-report-btn" onCreate={onCreateReport} onOpen={onOpenReport} />
               <span className="hpa-2">Saves a report of this analysis. It does not change the network.</span>
@@ -111,14 +128,19 @@ export function DecisionStrip({
             {(actions.length > 1 || (actions.length > 0 && steps.length > 0)) && (
               <Disclosure open={actionsOpen} onOpenChange={setActionsOpen}
                 label={`All ${plural(actions.length, 'action')}${steps.length ? ' and follow-up checks' : ''}`}>
-                <ol className="hpa-actions">
-                  {actions.map(r => (
-                    <li key={r.action} title={r.rationale}>
-                      <span className="hpa-priority" data-priority={r.priority}>{PRIORITY_WORD[r.priority]}</span>
-                      <span><Tech text={r.action} /></span>
-                    </li>
-                  ))}
-                </ol>
+                <PagedList {...actionPages} label="Recommended action pages">
+                  <ol className="hpa-actions" start={actionPages.first}>
+                    {actionPages.pageItems.map(r => (
+                      <HoverInfo key={r.action} align="start" content={<HoverFacts title="Why this action" hint={r.rationale}
+                        rows={[['Activities', r.activityIds.join(', ')]]} />}>
+                        <li>
+                          <span className="hpa-priority" data-priority={r.priority}>{PRIORITY_WORD[r.priority]}</span>
+                          <span><Tech text={r.action} /><span className="nx-sr-only"> {r.rationale}</span></span>
+                        </li>
+                      </HoverInfo>
+                    ))}
+                  </ol>
+                </PagedList>
                 {steps.length > 0 && (
                   <>
                     <div className="hpa-label">Investigate next</div>
@@ -139,9 +161,12 @@ export function DecisionStrip({
               <>
                 <div className="hpa-chips">
                   {assets.slice(0, MAX_CHIPS).map(x => (
-                    <button key={x.ip} type="button" className="hpa-chip" title={`${x.role}: ${x.impact}`} onClick={() => onSelectHost(x.ip)}>
-                      <span className="hpa-mono">{x.ip}</span>
-                    </button>
+                    <HoverInfo key={x.ip} content={<HoverFacts title={x.ip} hint={x.impact}
+                      rows={[['Role', x.role], ['Severity', <Severity key="sev" level={x.severity} />], ['Activities', x.activityIds.join(', ')]]} />}>
+                      <button type="button" className="hpa-chip" aria-label={`${x.ip}: ${x.role}, ${x.impact}`} onClick={() => onSelectHost(x.ip)}>
+                        <span className="hpa-mono">{x.ip}</span>
+                      </button>
+                    </HoverInfo>
                   ))}
                   {/* Role and impact stay reachable even when every asset already has a chip. */}
                   <button type="button" className={more > 0 ? 'hpa-chip' : 'hpa-link hpa-details'} aria-expanded={allAssets}
@@ -149,19 +174,29 @@ export function DecisionStrip({
                     {more > 0 ? (allAssets ? 'Show fewer' : `+${more} more`) : (allAssets ? 'Hide details' : 'Impact details')}
                   </button>
                 </div>
-                {allAssets && (
-                  <ul className="hpa-rows hpa-assets">
-                    {assets.map(x => (
-                      <li key={x.ip}>
-                        <button type="button" className="hpa-row" onClick={() => onSelectHost(x.ip)}>
-                          <span className="hpa-mono">{x.ip}</span>
-                          <Severity level={x.severity} />
-                          <span className="hpa-2">{x.role}. {x.impact}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <AutoHeight>
+                  {allAssets && (
+                    <div className="hpa-flow hpa-assets">
+                      <ul className="hpa-rows">
+                        {assetPages.pageItems.map(x => (
+                          <li key={x.ip}>
+                            <button type="button" className="hpa-row" onClick={() => onSelectHost(x.ip)}>
+                              <span className="hpa-mono">{x.ip}</span>
+                              <Severity level={x.severity} />
+                              <span className="hpa-2">{x.role}. {x.impact}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                      {assetPages.pageCount > 1 && (
+                        <div className="nx-pager-row">
+                          <span className="nx-pager-row__count">{assetPages.first}–{assetPages.last} of {assetPages.total}</span>
+                          <Pager page={assetPages.page} pageCount={assetPages.pageCount} onChange={assetPages.setPage} label="Affected asset pages" />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </AutoHeight>
               </>
             )}
           </div>
@@ -169,20 +204,35 @@ export function DecisionStrip({
           <div data-tour="stage-map">
             <div className="hpa-label">Attack stage: {observed} of {KILL_CHAIN_STAGES.length} observed</div>
             <ol className="hpa-stages">
-              {stages.map(s => (
-                <li key={s.stage} data-observed={s.status === 'observed'} data-sev={s.severity ?? undefined}>
+              {stages.map(s => {
+                const button = (
                   <button type="button" disabled={!s.activityIds.length}
                     onClick={() => {
                       const worst = mostSevere(activities.filter(a => s.activityIds.includes(a.id)));
                       if (worst) onInspect(worst.id);
                     }}
-                    title={`${s.stage}: ${s.status === 'observed' ? s.summary : 'not observed'}${s.activityIds.length > 1 ? '. Opens the most severe.' : ''}`}
+                    title={s.activityIds.length ? undefined : `${s.stage}: not observed`}
                     aria-label={`${s.stage}: ${s.status === 'observed' ? `observed, ${s.summary}` : 'not observed'}`}>
                     <i aria-hidden />
                     <span>{s.stage}</span>
                   </button>
-                </li>
-              ))}
+                );
+                return (
+                  <li key={s.stage} data-observed={s.status === 'observed'} data-sev={s.severity ?? undefined}>
+                    {s.activityIds.length ? (
+                      <HoverInfo content={<HoverFacts title={s.stage}
+                        rows={[
+                          ...(s.severity ? [['Highest severity', <Severity key="sev" level={s.severity} />] as [string, React.ReactNode]] : []),
+                          ...(s.firstSeen !== null ? [['First seen', clock(s.firstSeen)] as [string, React.ReactNode]] : []),
+                          ['Observed', s.summary],
+                        ]}
+                        hint={s.activityIds.length > 1 ? 'Opens the most severe activity.' : 'Opens the activity.'} />}>
+                        {button}
+                      </HoverInfo>
+                    ) : button}
+                  </li>
+                );
+              })}
             </ol>
           </div>
         </div>

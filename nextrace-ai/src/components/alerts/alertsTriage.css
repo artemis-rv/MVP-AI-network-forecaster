@@ -5,23 +5,23 @@
 ═══════════════════════════════════════════════════════════════════ */
 
 .alerts-triage {
-  --at-bg-page: #F8FAFC;
-  --at-bg-card: #FFFFFF;
-  --at-bg-elevated: #FFFFFF;
-  --at-border-subtle: #E2E8F0;
-  --at-border-strong: #CBD5E1;
+  --at-bg-page: var(--bg-workspace);
+  --at-bg-card: var(--bg-card);
+  --at-bg-elevated: var(--bg-card);
+  --at-border-subtle: #d5e2f6;
+  --at-border-strong: #bdd0ee;
   --at-text-primary: #0F172A;
   --at-text-secondary: #475569;
-  --at-text-tertiary: #64748B;
+  --at-text-tertiary: var(--text-muted);
   /* Severity colours come from the shared risk tones (index.css). Alert status is not a risk level:
      "open" is neutral and only "resolved" (healthy) is green. */
   --at-critical: var(--risk-critical);
   --at-critical-bg: var(--risk-critical-bg);
   --at-high: var(--risk-high);
   --at-high-bg: var(--risk-high-bg);
-  --at-surface-hover: #F1F5F9;
-  --at-surface-selected: #EFF3F9;
-  --at-insight-bg: #F1F5F9;
+  --at-surface-hover: #eef4fd;
+  --at-surface-selected: #e8e9e9;
+  --at-insight-bg: #eef4fd;
   /* Separators inside the drawer (light: subtle border is visible on white). */
   --at-divider: var(--at-border-subtle);
   --at-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
@@ -35,20 +35,20 @@
 }
 
 [data-theme="dark"] .alerts-triage {
-  --at-bg-page: #0B1120;
-  --at-bg-card: #111827;
-  --at-bg-elevated: #1E293B;
-  --at-border-subtle: #1E293B;
-  --at-border-strong: #334155;
-  --at-text-primary: #F1F5F9;
-  --at-text-secondary: #94A3B8;
-  --at-text-tertiary: #64748B;
-  --at-surface-hover: #1E293B;
-  --at-surface-selected: #22304A;
-  --at-insight-bg: #1E293B;
+  --at-bg-page: #0C0C0C;
+  --at-bg-card: #151515;
+  --at-bg-elevated: #212121;
+  --at-border-subtle: #303030;
+  --at-border-strong: #454545;
+  --at-text-primary: #F4F4F4;
+  --at-text-secondary: #A3A3A3;
+  --at-text-tertiary: #757575;
+  --at-surface-hover: #212121;
+  --at-surface-selected: #2A2A2A;
+  --at-insight-bg: #212121;
   --at-shadow-card: none;
   --at-shadow-drawer: -8px 0 24px rgba(0, 0, 0, 0.45);
-  --at-backdrop: rgba(2, 6, 23, 0.6);
+  --at-backdrop: rgba(5, 5, 5, 0.6);
 }
 
 /* ── Page ─────────────────────────────────────────────────────────── */
@@ -74,7 +74,7 @@
 }
 .at-btn:hover:not(:disabled) { background: var(--at-surface-hover); }
 .at-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.at-btn:focus-visible, .at-kpi:focus-visible, .at-row:focus-visible, .at-details > summary:focus-visible {
+.at-btn:focus-visible, .at-kpi:focus-visible, .at-row:focus-visible, .at-details__trigger:focus-visible {
   outline: 2px solid var(--at-text-primary); outline-offset: 2px;
 }
 .at-btn--primary {
@@ -173,6 +173,8 @@
 .at-muted { color: var(--at-text-tertiary); }
 .at-strong { font-weight: 600; color: var(--at-text-primary); font-variant-numeric: tabular-nums; }
 .at-nowrap { white-space: nowrap; }
+.at-row__summary { width: fit-content; }
+.at-hover-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; color: var(--text-primary); overflow-wrap: anywhere; }
 
 /* ── Pills (solid, high-contrast) ─────────────────────────────────── */
 .at-pill {
@@ -200,27 +202,18 @@
 }
 .at-pager strong { color: var(--at-text-primary); font-weight: 600; }
 .at-pager__group { display: flex; align-items: center; gap: 6px; }
-.at-pager__btn {
-  display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 6px;
-  border-radius: 6px; border: 1px solid var(--at-border-subtle); background: var(--at-bg-card);
-  color: var(--at-text-primary); font: inherit; font-size: 12.5px; cursor: pointer; transition: background-color 100ms ease;
-}
-.at-pager__btn:hover:not(:disabled) { background: var(--at-surface-hover); }
-.at-pager__btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.at-pager__btn--current { border-color: var(--at-text-primary); font-weight: 600; box-shadow: inset 0 0 0 1px var(--at-text-primary); }
-
 /* ── Drawer ───────────────────────────────────────────────────────── */
-.at-backdrop { position: fixed; inset: 0; background: var(--at-backdrop); z-index: 1100; }
+.at-backdrop { position: fixed; inset: 0; background: var(--at-backdrop); z-index: 1100; animation: at-fade 0.2s ease; }
+@keyframes at-fade { from { opacity: 0; } }
 .at-drawer {
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 1101;
   width: 100%; max-width: 440px; display: flex; flex-direction: column;
   background: var(--at-bg-elevated); border-left: 1px solid var(--at-border-strong);
   box-shadow: var(--at-shadow-drawer);
-  animation: slideInRight 0.2s ease both;
 }
 @media (prefers-reduced-motion: reduce) {
-  .at-drawer { animation: none; }
   .at-kpi:hover, .at-btn--primary:hover:not(:disabled) { transform: none; }
+  .at-details__chevron { transition: none; }
 }
 .at-drawer__bar {
   display: flex; justify-content: space-between; align-items: center;
@@ -279,15 +272,16 @@
 /* Collapsible secondary sections */
 .at-details { border-top: 1px solid var(--at-divider); }
 .at-details:last-of-type { border-bottom: 1px solid var(--at-divider); }
-.at-details > summary {
-  list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
-  padding: 11px 2px; border-radius: 4px;
-  font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--at-text-secondary);
+.at-details__trigger {
+  width: 100%; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 11px 2px; border: 0; border-radius: 4px; background: transparent; text-align: left;
+  font: inherit; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--at-text-secondary);
 }
-.at-details > summary::-webkit-details-marker { display: none; }
-.at-details > summary::after { content: '+'; font-size: 16px; font-weight: 500; color: var(--at-text-tertiary); letter-spacing: 0; }
-.at-details[open] > summary::after { content: '\2212'; }
-.at-details > summary:hover { background: var(--at-surface-hover); }
+/* Inset ring: the animated-height wrapper clips anything drawn outside the section. */
+.at-details__trigger:focus-visible { outline-offset: -2px; }
+.at-details__trigger:hover { background: var(--at-surface-hover); }
+.at-details__chevron { flex-shrink: 0; color: var(--at-text-tertiary); transition: transform 200ms ease; }
+.at-details__trigger[data-state='open'] .at-details__chevron { transform: rotate(180deg); }
 .at-details__body { padding: 2px 2px 14px; }
 .at-insight { background: var(--at-insight-bg); border-radius: 6px; padding: 12px 14px; font-size: 13.5px; line-height: 1.55; color: var(--at-text-primary); }
 .at-kv { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin: 0; }
@@ -311,15 +305,15 @@
    In dark mode bg-elevated, border-subtle, surface-hover and insight-bg are all #1E293B, so inside the
    drawer separators, hover and the insight box vanish, and text-tertiary (#64748B) drops to ~2.9:1.
    Use the spec's stronger border / card surface / secondary text there instead. */
-[data-theme="dark"] .alerts-triage .at-drawer { --at-divider: var(--at-border-strong); }
-[data-theme="dark"] .alerts-triage .at-drawer .at-insight { background: var(--at-bg-card); border: 1px solid var(--at-border-strong); }
-[data-theme="dark"] .alerts-triage .at-drawer .at-details > summary:hover { background: var(--at-bg-card); }
-[data-theme="dark"] .alerts-triage .at-drawer .at-det__meta,
-[data-theme="dark"] .alerts-triage .at-drawer .at-action__why,
-[data-theme="dark"] .alerts-triage .at-drawer .at-kv dt,
-[data-theme="dark"] .alerts-triage .at-drawer .at-empty,
-[data-theme="dark"] .alerts-triage .at-drawer .at-drawer__bar-label,
-[data-theme="dark"] .alerts-triage .at-drawer .at-pill--followup { color: var(--at-text-secondary); }
+[data-theme="dark"] .alerts-triage.at-drawer { --at-divider: var(--at-border-strong); }
+[data-theme="dark"] .alerts-triage.at-drawer .at-insight { background: var(--at-bg-card); border: 1px solid var(--at-border-strong); }
+[data-theme="dark"] .alerts-triage.at-drawer .at-details__trigger:hover { background: var(--at-bg-card); }
+[data-theme="dark"] .alerts-triage.at-drawer .at-det__meta,
+[data-theme="dark"] .alerts-triage.at-drawer .at-action__why,
+[data-theme="dark"] .alerts-triage.at-drawer .at-kv dt,
+[data-theme="dark"] .alerts-triage.at-drawer .at-empty,
+[data-theme="dark"] .alerts-triage.at-drawer .at-drawer__bar-label,
+[data-theme="dark"] .alerts-triage.at-drawer .at-pill--followup { color: var(--at-text-secondary); }
 /* Table headers on the dark card are ~3.6:1 in tertiary; lift them to secondary. */
 [data-theme="dark"] .alerts-triage .at-table th { color: var(--at-text-secondary); }
 .at-drawer:focus { outline: none; }

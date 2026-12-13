@@ -1,7 +1,9 @@
 import { useNavigate } from 'react-router-dom';
 import { useForecastStore } from '@/store/forecastStore';
 import { useLiveStore } from '@/store/liveStore';
-import { ArrowRight } from 'lucide-react';
+import { AnimateIcon } from '@animate-ui/react/icons';
+import { ArrowRight01 } from '@/components/animate-ui/icons/hugeicons/arrow-right-01';
+import { HoverFacts, HoverInfo } from '@/components/ui/motion/HoverInfo';
 import type { Alert, AlertSeverity } from '@/types/alert';
 import { ATTACK_STAGES, type ForecastResult } from '@/types/forecast';
 import { forecastTone, severityTone, toneColor } from '@/lib/riskTone';
@@ -95,7 +97,7 @@ function LiveAttackForecast({ forecast, runId, running, paused, alerts, onReview
                 {!scored && <Fact label="Last forecast confidence" value={`${Math.round(confidence * 100)}%`} />}
               </dl>
             </div>
-            {scored && <ForecastGauge value={confidence * 100} label="Forecast confidence" />}
+            {scored && <ConfidenceFigure value={confidence * 100} evidence={forecast.supporting_features ?? []} />}
           </div>
 
           <ol className="sd-chain" aria-label="Kill-chain position">
@@ -116,10 +118,12 @@ function LiveAttackForecast({ forecast, runId, running, paused, alerts, onReview
       )}
 
       <div className="sd-actions">
-        <button type="button" className={scored ? 'sd-btn sd-btn-risk' : 'sd-btn'} onClick={openPrediction}>
-          {is_benign ? 'View attack prediction' : atFinalStage ? `Review ${current_stage} activity` : `Review predicted ${predicted_next_stage}`}
-          <ArrowRight size={15} aria-hidden="true" />
-        </button>
+        <AnimateIcon animateOnHover asChild>
+          <button type="button" className={scored ? 'sd-btn sd-btn-risk' : 'sd-btn'} onClick={openPrediction}>
+            {is_benign ? 'View attack prediction' : atFinalStage ? `Review ${current_stage} activity` : `Review predicted ${predicted_next_stage}`}
+            <ArrowRight01 size={15} aria-hidden="true" />
+          </button>
+        </AnimateIcon>
         {urgent && (
           <span className="sd-action-group">
             <button type="button" className="sd-link sd-link-urgent" onClick={() => onReviewAlerts(urgent.severity)}>
@@ -164,9 +168,11 @@ function NoForecast({ hasRun, running, paused, alerts, onReviewAlerts }: CardPro
       <div className="sd-actions">
         {urgent && (
           <span className="sd-action-group">
-            <button type="button" className="sd-btn sd-btn-primary" onClick={() => onReviewAlerts(urgent.severity)}>
-              {reviewLabel(urgent.severity)} <ArrowRight size={15} aria-hidden="true" />
-            </button>
+            <AnimateIcon animateOnHover asChild>
+              <button type="button" className="sd-btn sd-btn-primary" onClick={() => onReviewAlerts(urgent.severity)}>
+                {reviewLabel(urgent.severity)} <ArrowRight01 size={15} aria-hidden="true" />
+              </button>
+            </AnimateIcon>
             <span className="sd-meta sd-num">{unresolvedNote(urgent.count)}</span>
           </span>
         )}
@@ -182,6 +188,19 @@ function NoForecast({ hasRun, running, paused, alerts, onReviewAlerts }: CardPro
 }
 
 // ─── Sub-components ────────────────────────────────────────────────────────────
+/** The confidence gauge; hovering or focusing it lists the evidence the engine gave for the forecast. */
+function ConfidenceFigure({ value, evidence }: { value: number; evidence: string[] }) {
+  const gauge = <ForecastGauge value={value} label="Forecast confidence" />;
+  if (evidence.length === 0) return gauge;
+  return (
+    <HoverInfo side="left" content={
+      <HoverFacts title="Behind this forecast" hint={evidence.slice(0, 4).map((e, i) => <div key={i}>{e}</div>)} />
+    }>
+      <div className="sd-figure" tabIndex={0}>{gauge}</div>
+    </HoverInfo>
+  );
+}
+
 function Fact({ label, value }: { label: string; value: string }) {
   return (
     <div>

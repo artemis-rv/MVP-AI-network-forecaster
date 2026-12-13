@@ -2,6 +2,7 @@ import { Tour } from '@/components/tour/Tour';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
 import { Sidebar } from '@/components/layout/Sidebar';
+import { LightRays } from '@/components/ui/motion/LightRays';
 import { TopBar } from '@/components/layout/TopBar';
 import { ToastContainer } from '@/components/ui/Toast';
 import { DashboardPage } from '@/pages/DashboardPage';
@@ -19,6 +20,7 @@ import { LoginPage } from '@/pages/LoginPage';
 import { ModelBenchmarkPage } from '@/pages/ModelBenchmarkPage';
 import { InvestigationAssistant } from '@/components/dashboard/InvestigationAssistant';
 import { useAppStore } from '@/store/appStore';
+import { PageTransition } from '@/components/animate-ui/components/page-transition';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -42,37 +44,40 @@ function App() {
         className="app-layout"
         style={{ '--sidebar-width': sidebarCollapsed ? '72px' : '240px' } as React.CSSProperties}
       >
+        <LightRays />
         <Sidebar />
         <div className="app-main">
           <TopBar />
           <main className="app-content">
-            <Routes>
-              {/* Shared Routes */}
-              <Route path="/" element={userRole === 'admin' ? <AdminDashboardPage /> : <DashboardPage />} />
-              <Route path="/reports" element={<ReportsListPage />} />
-              <Route path="/reports/:reportId" element={<ReportPage />} />
-              <Route path="/model-benchmark" element={<ModelBenchmarkPage />} />
+            <PageTransition effect="slide" className="route-frame">
+              <Routes>
+                {/* Shared Routes */}
+                <Route path="/" element={userRole === 'admin' ? <AdminDashboardPage /> : <DashboardPage />} />
+                <Route path="/reports" element={<ReportsListPage />} />
+                <Route path="/reports/:reportId" element={<ReportPage />} />
+                <Route path="/model-benchmark" element={<ModelBenchmarkPage />} />
 
-              {/* SOC Analyst Routes */}
-              {userRole === 'soc' && (
-                <>
-                  <Route path="/live-monitoring" element={<LiveMonitoringPage />} />
-                  <Route path="/attack-prediction" element={<AttackPredictionPage />} />
-                  <Route path="/alerts" element={<AlertsPage />} />
-                  <Route path="/investigation" element={<InvestigationRedirect />} />
-                  <Route path="/historical-pcap" element={<HistoricalAnalysisPage />} />
-                  <Route path="/simulation" element={<SimulationPage />} />
-                </>
-              )}
+                {/* SOC Analyst Routes */}
+                {userRole === 'soc' && (
+                  <>
+                    <Route path="/live-monitoring" element={<LiveMonitoringPage />} />
+                    <Route path="/attack-prediction" element={<AttackPredictionPage />} />
+                    <Route path="/alerts" element={<AlertsPage />} />
+                    <Route path="/investigation" element={<InvestigationRedirect />} />
+                    <Route path="/historical-pcap" element={<HistoricalAnalysisPage />} />
+                    <Route path="/simulation" element={<SimulationPage />} />
+                  </>
+                )}
 
-              {/* Admin Routes */}
-              {userRole === 'admin' && (
-                <>
-                  <Route path="/admin" element={<UserManagementPage />} />
-                  <Route path="/system-status" element={<SystemHealthPage />} />
-                </>
-              )}
-            </Routes>
+                {/* Admin Routes */}
+                {userRole === 'admin' && (
+                  <>
+                    <Route path="/admin" element={<UserManagementPage />} />
+                    <Route path="/system-status" element={<SystemHealthPage />} />
+                  </>
+                )}
+              </Routes>
+            </PageTransition>
           </main>
         </div>
       </div>
