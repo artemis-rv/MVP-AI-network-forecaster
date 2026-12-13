@@ -3,16 +3,20 @@ import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutGrid, Radar, TrendingUp, Bell,
   Database, FileText, ShieldCheck, Activity, Zap, Target,
-  ChevronDown, ChevronLeft, ChevronRight, BarChart3
+  ChevronDown, ChevronLeft, ChevronRight, BarChart3, type LucideIcon
 } from 'lucide-react';
 import { useAppStore } from '@/store/appStore';
 import { useAlertStore } from '@/store/alertStore';
 import { useSessionAlerts } from '@/lib/useSessionAlerts';
+import { toneColor, worstTone } from '@/lib/riskTone';
+import './sidebar.css';
+
+interface NavItem { id: string; label: string; icon: LucideIcon; path: string; badge?: number }
 
 export function Sidebar() {
   const { setActivePage, userRole, sidebarCollapsed, setSidebarCollapsed } = useAppStore();
   const { fetchStats, fetchAlerts } = useAlertStore();
-  const { stats: runStats } = useSessionAlerts();
+  const { stats: runStats, alerts: runAlerts } = useSessionAlerts();
 
   useEffect(() => {
     fetchStats();
@@ -26,6 +30,8 @@ export function Sidebar() {
 
   // Current live run only, the same scope as the dashboard
   const activeAlertsBadge = runStats.open + runStats.in_progress;
+  // The count takes the colour of the worst severity it counts.
+  const badgeTone = worstTone(runAlerts.filter(a => a.status === 'OPEN' || a.status === 'IN_PROGRESS').map(a => a.severity));
 
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     live: true,
@@ -91,296 +97,71 @@ export function Sidebar() {
   };
 
   return (
-    <aside
-      data-tour="sidebar"
-      style={{
-        position: 'fixed',
-        left: 0,
-        top: 0,
-        bottom: 0,
-        width: 'var(--sidebar-width)',
-        background: 'var(--sidebar-bg)',
-        display: 'flex',
-        flexDirection: 'column',
-        zIndex: 100,
-        borderRight: '1px solid var(--sidebar-border)',
-        transition: 'width var(--transition-base)',
-      }}
-    >
-      {/* Brand & Header */}
-      <div
-        style={{
-          padding: sidebarCollapsed ? '20px 4px' : '20px 16px',
-          borderBottom: '1px solid var(--sidebar-border)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          height: '77px', // Fixed height to prevent any layout shifts
-          boxSizing: 'border-box',
-          overflow: 'hidden'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: sidebarCollapsed ? 0 : '10px' }}>
-          <div
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 10,
-              background: 'linear-gradient(135deg, var(--primary), var(--secondary))',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-              boxShadow: '0 4px 12px rgba(99,102,241,0.4)',
-            }}
-          >
-            <Zap size={20} color="white" strokeWidth={1.5} />
-          </div>
-          <div style={{
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'center',
-            opacity: sidebarCollapsed ? 0 : 1,
-            width: sidebarCollapsed ? 0 : 120,
-            overflow: 'hidden',
-            whiteSpace: 'nowrap',
-            transition: 'all var(--transition-fast)'
-          }}>
-            <div
-              style={{
-                fontSize: 15,
-                fontWeight: 800,
-                color: 'white',
-                letterSpacing: '-0.3px',
-                lineHeight: 1.2,
-              }}
-            >
-              NEXTRACE AI
-            </div>
-            <div style={{ fontSize: 9, color: '#6366f1', fontWeight: 600, letterSpacing: '0.8px', textTransform: 'uppercase' }}>
-              Predict. Trace. Secure.
-            </div>
-          </div>
-        </div>
-
+    <aside style={{ '--count-tone': toneColor(badgeTone) } as React.CSSProperties} data-tour="sidebar" className={`soc-side${sidebarCollapsed ? ' is-collapsed' : ''}`}>
+      <div className="sd-brand">
+        <div className="sd-mark"><Zap size={18} strokeWidth={2} aria-hidden="true" /></div>
+        {!sidebarCollapsed && <div className="sd-name">NEXTRACE AI</div>}
         <button
+          type="button"
+          className="sd-toggle"
           onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-          title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-          aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-          style={{
-            width: 24,
-            height: 24,
-            borderRadius: '6px',
-            background: 'transparent',
-            border: 'none',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            cursor: 'pointer',
-            color: 'var(--sidebar-text)',
-            padding: 0,
-            flexShrink: 0,
-            transition: 'all var(--transition-fast)'
-          }}
+          title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
-          {sidebarCollapsed ? <ChevronRight size={14} strokeWidth={2} /> : <ChevronLeft size={14} strokeWidth={2} />}
+          {sidebarCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
         </button>
       </div>
 
-      {/* Navigation */}
-      <nav style={{
-        flex: 1,
-        padding: '12px',
-        overflowY: 'auto',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'flex-start',
-        gap: '20px'
-      }}>
-        {filteredNavGroups.map((group) => (
-          <div key={group.id} style={{ marginBottom: 12 }}>
-            <div
-              onClick={() => toggleGroup(group.id)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '4px 12px',
-                cursor: 'pointer',
-                marginBottom: 4,
-              }}
-            >
-              <span style={{
-                fontSize: 10, color: '#4a5568', fontWeight: 600, letterSpacing: '0.8px', textTransform: 'uppercase',
-                opacity: sidebarCollapsed ? 0 : 1,
-                width: sidebarCollapsed ? 0 : 'auto',
-                overflow: 'hidden',
-                whiteSpace: 'nowrap',
-                transition: 'all var(--transition-fast)'
-              }}>
-                {group.title}
-              </span>
+      <nav className="sd-nav" aria-label="Main">
+        {filteredNavGroups.map(group => {
+          // The icon rail has no group headers, so it always shows every item
+          const open = sidebarCollapsed || expandedGroups[group.id];
+          const hiddenCount = group.items.reduce((n, item: NavItem) => n + (item.badge ?? 0), 0);
+          return (
+            <div key={group.id}>
               {!sidebarCollapsed && (
-                <ChevronDown
-                  size={14}
-                  color="#4a5568"
-                  style={{
-                    transition: 'transform var(--transition-fast)',
-                    transform: expandedGroups[group.id] ? 'rotate(0deg)' : 'rotate(-90deg)',
-                  }}
-                />
+                <button type="button" className="sd-group-head" aria-expanded={open} aria-label={!open && hiddenCount > 0 ? `${group.title}, ${hiddenCount} unresolved` : undefined} onClick={() => toggleGroup(group.id)}>
+                  <span>{group.title}</span>
+                  {/* A folded group must not hide that alerts are waiting */}
+                  {!open && hiddenCount > 0 && <span className="sd-count">{hiddenCount}</span>}
+                  <ChevronDown size={14} aria-hidden="true" />
+                </button>
               )}
+              <div className="sd-group-body" data-open={open}>
+                <div>
+                  {group.items.map(item => (
+                    <SidebarNavItem key={item.id} item={item} onNavigate={() => setActivePage(item.id)} collapsed={sidebarCollapsed} />
+                  ))}
+                </div>
+              </div>
             </div>
-            <div
-              style={{
-                overflow: 'hidden',
-                transition: 'max-height var(--transition-base)',
-                maxHeight: expandedGroups[group.id] ? 400 : 0,
-              }}
-            >
-              {group.items.map((item) => (
-                <SidebarNavItem key={item.id} item={item} onNavigate={() => setActivePage(item.id)} collapsed={sidebarCollapsed} />
-              ))}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </nav>
 
-      {/* Bottom Status */}
-      <div style={{ marginTop: 'auto', padding: sidebarCollapsed ? '16px 0' : '16px', borderTop: '1px solid var(--sidebar-border)', display: 'flex', flexDirection: 'column', alignItems: sidebarCollapsed ? 'center' : 'flex-start' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', justifyContent: sidebarCollapsed ? 'center' : 'flex-start' }}>
-          <div
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: '50%',
-              background: 'var(--color-live)',
-              animation: 'pulse-dot 2s infinite',
-              flexShrink: 0,
-            }}
-          />
-          <span style={{
-            fontSize: 11, color: '#10b981', fontWeight: 600,
-            opacity: sidebarCollapsed ? 0 : 1,
-            width: sidebarCollapsed ? 0 : 'auto',
-            overflow: 'hidden',
-            whiteSpace: 'nowrap',
-            transition: 'all var(--transition-fast)'
-          }}>All Systems Operational</span>
-        </div>
-        <div style={{
-          fontSize: 10, color: '#4a5568', fontWeight: 500,
-          opacity: sidebarCollapsed ? 0 : 1,
-          height: sidebarCollapsed ? 0 : 'auto',
-          overflow: 'hidden',
-          whiteSpace: 'nowrap',
-          transition: 'all var(--transition-fast)'
-        }}>v0.1.0 (Demo)</div>
-      </div>
+      {!sidebarCollapsed && <div className="sd-foot">v0.1.0 (Demo)</div>}
     </aside>
   );
 }
 
-function SidebarNavItem({ item, onNavigate, collapsed }: { item: any; onNavigate: () => void; collapsed: boolean }) {
+function SidebarNavItem({ item, onNavigate, collapsed }: { item: NavItem; onNavigate: () => void; collapsed: boolean }) {
   const location = useLocation();
   const isActive = item.path === '/'
     ? location.pathname === '/'
     : location.pathname.startsWith(item.path);
+  const name = item.badge ? `${item.label}, ${item.badge} unresolved` : item.label;
 
   return (
     <NavLink
       to={item.path}
       onClick={onNavigate}
-      title={collapsed ? item.label : undefined}
-      style={{ textDecoration: 'none', display: 'block', marginBottom: '2px' }}
+      className={`sd-item${isActive ? ' is-active' : ''}`}
+      title={collapsed ? name : undefined}
+      aria-label={collapsed || item.badge ? name : undefined}
     >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: collapsed ? 0 : '12px',
-          padding: '10px 12px',
-          justifyContent: collapsed ? 'center' : 'flex-start',
-          borderRadius: 8,
-          cursor: 'pointer',
-          position: 'relative',
-          transition: 'all var(--transition-fast)',
-          background: isActive ? 'var(--sidebar-active-bg)' : 'transparent',
-          boxShadow: isActive ? `inset 0 0 0 1px rgba(99,102,241,0.3), 0 0 12px var(--sidebar-active-glow)` : 'none',
-          boxSizing: 'border-box',
-          width: '100%'
-        }}
-        onMouseEnter={(e) => {
-          if (!isActive) (e.currentTarget as HTMLDivElement).style.background = 'var(--sidebar-bg-hover)';
-        }}
-        onMouseLeave={(e) => {
-          if (!isActive) (e.currentTarget as HTMLDivElement).style.background = 'transparent';
-        }}
-      >
-        {isActive && (
-          <div
-            style={{
-              position: 'absolute',
-              left: 0,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              width: 3,
-              height: 18,
-              background: 'var(--primary)',
-              borderRadius: '0 3px 3px 0',
-            }}
-          />
-        )}
-
-        <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <item.icon
-            size={20}
-            color={isActive ? '#818cf8' : '#4a5568'}
-            strokeWidth={1.5}
-            style={{ flexShrink: 0 }}
-          />
-          {'badge' in item && item.badge && (
-            <span
-              style={{
-                position: 'absolute',
-                top: -4,
-                right: -6,
-                minWidth: 16,
-                height: 16,
-                borderRadius: 9999,
-                padding: '0 4px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: 9,
-                fontWeight: 700,
-                background: 'var(--color-critical)',
-                color: 'white',
-                pointerEvents: 'none',
-                boxShadow: '0 0 6px rgba(239, 68, 68, 0.6)',
-              }}
-            >
-              {item.badge}
-            </span>
-          )}
-        </div>
-
-        <span
-          style={{
-            fontSize: 13,
-            fontWeight: isActive ? 600 : 500,
-            color: isActive ? 'white' : 'var(--sidebar-text)',
-            flex: 1,
-            opacity: collapsed ? 0 : 1,
-            width: collapsed ? 0 : 'auto',
-            overflow: 'hidden',
-            whiteSpace: 'nowrap',
-            transition: 'all var(--transition-fast)',
-          }}
-        >
-          {item.label}
-        </span>
-      </div>
+      <item.icon size={18} strokeWidth={1.75} aria-hidden="true" />
+      {!collapsed && <span className="sd-item-label">{item.label}</span>}
+      {item.badge ? <span className="sd-count">{item.badge}</span> : null}
     </NavLink>
   );
 }

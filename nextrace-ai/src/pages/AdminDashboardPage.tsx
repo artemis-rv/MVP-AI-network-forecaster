@@ -4,20 +4,9 @@ import {
   FileText, ActivitySquare, Cpu, Database
 } from 'lucide-react';
 import { useAppStore } from '@/store/appStore';
-
-const mockSystemHealth = [
-  { service: 'Application Backend', status: 'Healthy', uptime: '99.9%' },
-  { service: 'Forecasting Engine', status: 'Healthy', uptime: '99.9%' },
-  { service: 'Forensic Engine', status: 'Healthy', uptime: '99.8%' },
-  { service: 'PostgreSQL Database', status: 'Healthy', uptime: '99.9%' },
-];
-
-const mockRecentActivity = [
-  { user: 'soc.analyst1', action: 'Started Live Simulation', time: '10 mins ago' },
-  { user: 'soc.analyst2', action: 'Generated Forensic Report', time: '1 hour ago' },
-  { user: 'admin', action: 'Added new SOC User', time: '3 hours ago' },
-  { user: 'system', action: 'Database Backup Completed', time: '5 hours ago' },
-];
+import {
+  CORE_SERVICES as mockSystemHealth, RECENT_ACTIVITY as mockRecentActivity, ADMIN_CARDS,
+} from '@/data/adminSampleData';
 
 export function AdminDashboardPage() {
   const navigate = useNavigate();
@@ -46,9 +35,9 @@ export function AdminDashboardPage() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16, marginBottom: 24 }}>
           {[
             { label: 'Active SOC Analysts', value: String(activeSocCount), icon: <Users size={20} color="var(--primary)" />, bg: 'var(--primary-light)' },
-            { label: 'Active Data Sources', value: '12', icon: <Database size={20} color="var(--color-warning)" />, bg: 'var(--color-warning-light)' },
-            { label: 'Running Analysis Jobs', value: '3', icon: <Cpu size={20} color="var(--color-live)" />, bg: 'var(--color-live-light)' },
-            { label: 'System Status', value: '100% Healthy', icon: <ShieldCheck size={20} color="var(--color-safe)" />, bg: 'var(--color-safe-light)' },
+            { label: 'Active Data Sources', value: ADMIN_CARDS.dataSources, icon: <Database size={20} color="var(--color-warning)" />, bg: 'var(--color-warning-light)' },
+            { label: 'Running Analysis Jobs', value: ADMIN_CARDS.runningJobs, icon: <Cpu size={20} color="var(--color-live)" />, bg: 'var(--color-live-light)' },
+            { label: 'System Status', value: ADMIN_CARDS.systemStatus, icon: <ShieldCheck size={20} color="var(--color-safe)" />, bg: 'var(--color-safe-light)' },
           ].map((kpi, i) => (
             <div key={i} style={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', borderRadius: 12, padding: 20, display: 'flex', alignItems: 'center', gap: 16 }}>
               <div style={{ width: 48, height: 48, borderRadius: 12, background: kpi.bg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

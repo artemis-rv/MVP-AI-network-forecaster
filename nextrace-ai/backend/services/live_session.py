@@ -16,7 +16,7 @@ import asyncio
 import copy
 import json
 import random
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from backend.traffic.generator import generate_event
@@ -33,6 +33,11 @@ PARTIAL_TICK_SECONDS = 1.0
 PROVISIONAL_FORECAST_AFTER = 3.0
 
 
+def _iso(d: Optional[datetime]) -> Optional[str]:
+    """UTC ISO-8601 with milliseconds and a Z suffix (the browser uses start_time as the run's identity)."""
+    return d.isoformat(timespec="milliseconds").replace("+00:00", "Z") if d else None
+
+
 class LiveSession:
     """Per-user live-demo session (one instance per browser tab via SessionManager)."""
 
@@ -42,6 +47,12 @@ class LiveSession:
         self.mode: str = "benign"
         self.window_seconds: int = 15
         self.start_time: Optional[datetime] = None
+        # Pause / resume. Stop pauses the run (everything is kept); only reset() clears it.
+        # Elapsed traffic time = (paused_at or now) - start_time - paused_total, so the paused gap
+        # is never counted as traffic time.
+        self._paused_at: Optional[datetime] = None
+        self._paused_total: float = 0.0
+        self._provisional_sent: bool = False
 
         # Rolling event buffer (current window)
         self._window_events: list[dict] = []
@@ -87,55 +98,113 @@ class LiveSession:
             except asyncio.QueueFull:
                 pass  # Drop if client is too slow — never block the generator
 
-    # ─── Start / Stop ─────────────────────────────────────────
+    # ─── Start / Pause / Reset ────────────────────────────────
 
-    def start(self, mode: str, window_seconds: int) -> None:
+    @property
+    def paused(self) -> bool:
+        """A run exists but is not producing traffic (Stop was pressed). Start resumes it."""
+        return not self.running and self.start_time is not None
+
+    def start(self, mode: str, window_seconds: int) -> str:
+        """Start a new run, or resume the paused one. Returns "started", "resumed" or "running"."""
         if self.running:
-            return
+            return "running"
+        if self.paused:
+            self._resume()
+            return "resumed"
         self.mode = mode
         self.window_seconds = max(5, min(window_seconds, 60))
         self.running = True
         self.start_time = datetime.now(timezone.utc)
+        self._paused_at = None
+        self._paused_total = 0.0
+        self._provisional_sent = False
         self._window_start = self.start_time
         self._window_events = []
         self.packet_count = 0
         self.benign_count = 0
         self.suspicious_count = 0
         self._entity_set = set()
+        self._forecast_engine.reset()
+        self._current_forecast = self._default_forecast()
 
-        # Kick off async generator (or the attack capture, for suspicious mode) + window timer
-        loop = asyncio.get_event_loop()
         from backend.replay.incident import ReplayRun, default_case
         case_id = default_case() if mode == "suspicious" else None
-        if case_id:
-            self._replay = ReplayRun(case_id)
+        self._replay = ReplayRun(case_id) if case_id else None
+        self._spawn_tasks()
+        return "started"
+
+    def _spawn_tasks(self) -> None:
+        """Kick off the async generator (or the attack capture, for suspicious mode) + window timer."""
+        loop = asyncio.get_event_loop()
+        if self._replay is not None:
             self._gen_task = loop.create_task(self._run_replay())
         else:
-            self._replay = None
             self._gen_task = loop.create_task(self._run_generator())
         self._window_task = loop.create_task(self._run_window_timer())
 
-    def stop(self) -> None:
-        self.running = False
-        if self._gen_task and not self._gen_task.done():
-            self._gen_task.cancel()
-        if self._window_task and not self._window_task.done():
-            self._window_task.cancel()
+    def _cancel_tasks(self) -> None:
+        for task in (self._gen_task, self._window_task):
+            if task and not task.done():
+                task.cancel()
         self._gen_task = None
         self._window_task = None
+
+    def _resume(self) -> None:
+        """Continue the paused run from the exact point it stopped (same run, counters, forecast, replay position)."""
+        now = datetime.now(timezone.utc)
+        gap = (now - self._paused_at).total_seconds() if self._paused_at else 0.0
+        self._paused_total += gap
+        self._paused_at = None
+        # The filling window covers traffic time only: shift its start past the paused gap.
+        if self._window_start is not None:
+            self._window_start = self._window_start + timedelta(seconds=gap)
+        if self._replay is not None:
+            self._replay.resume()
+        self.running = True
+        self._spawn_tasks()
+        self._broadcast_status()
+
+    def pause(self) -> None:
+        """Stop producing traffic but keep the whole run so Start can resume it."""
+        if not self.running:
+            return
+        self.running = False
+        self._cancel_tasks()
+        self._paused_at = datetime.now(timezone.utc)
+        if self._replay is not None:
+            self._replay.pause()
+        self._broadcast_status()
+
+    def reset(self) -> None:
+        """Clear everything: counters, entities, window, forecast engine, replay position. Next start is a new run."""
+        self.running = False
+        self._cancel_tasks()
         self._replay = None
-        # Reset counters and entities for clean slate
+        self.start_time = None
+        self._paused_at = None
+        self._paused_total = 0.0
+        self._provisional_sent = False
+        self._window_start = None
         self.packet_count = 0
         self.benign_count = 0
         self.suspicious_count = 0
         self._entity_set = set()
         self._window_events = []
-        # Reset forecasting state for next session
         self._forecast_engine.reset()
         self._current_forecast = self._default_forecast()
-        # Broadcast final session status + reset forecast
         self._broadcast_status()
         self._broadcast({"type": "forecast_update", "data": self._current_forecast})
+
+    # Full teardown (session reaper / server shutdown). The REST "stop" route calls pause().
+    stop = reset
+
+    def active_seconds(self) -> float:
+        """Traffic time of the run, excluding paused gaps."""
+        if self.start_time is None:
+            return 0.0
+        end = self._paused_at or datetime.now(timezone.utc)
+        return max(0.0, (end - self.start_time).total_seconds() - self._paused_total)
 
     # ─── Generator loop ───────────────────────────────────────
 
@@ -173,17 +242,19 @@ class LiveSession:
         run = self._replay
         try:
             self._broadcast_status()
-            try:
-                run.plan = await asyncio.to_thread(get_plan, run.case_id)
-            except Exception as exc:
-                run.error = str(exc)
-                self._broadcast_status()
-                return
-            import time as _time
-            run.started_at = _time.monotonic()
-            self._window_start = datetime.now(timezone.utc)
-            self._window_events = []
-            last_status = 0.0
+            if run.plan is None:
+                try:
+                    run.plan = await asyncio.to_thread(get_plan, run.case_id)
+                except Exception as exc:
+                    run.error = str(exc)
+                    self._broadcast_status()
+                    return
+            if run.started_at is None:
+                # First play of this run (a resume keeps the clock and the position in the recording).
+                run.begin()
+                self._window_start = datetime.now(timezone.utc)
+                self._window_events = []
+            last_status = run.elapsed()
             last_reached = -1
             while self.running and self._replay is run:
                 await asyncio.sleep(0.1)
@@ -222,7 +293,6 @@ class LiveSession:
 
     async def _run_window_timer(self) -> None:
         """Pushes a partial temporal state every second and the final state (plus forecast) per window."""
-        provisional_sent = False
         try:
             while self.running:
                 await asyncio.sleep(PARTIAL_TICK_SECONDS)
@@ -240,8 +310,8 @@ class LiveSession:
                     partial["window_progress"] = round(min(1.0, elapsed / self.window_seconds), 3)
                     self._broadcast({"type": "temporal_state", "data": partial})
 
-                    if not provisional_sent and elapsed >= PROVISIONAL_FORECAST_AFTER and self._window_events:
-                        provisional_sent = True
+                    if not self._provisional_sent and elapsed >= PROVISIONAL_FORECAST_AFTER and self._window_events:
+                        self._provisional_sent = True
                         self._broadcast_provisional_forecast(partial)
                     continue
 
@@ -303,7 +373,12 @@ class LiveSession:
             "session_id":      self.session_id,
             "running":         self.running,
             "mode":            self.mode,
-            "start_time":      self.start_time.isoformat().replace("+00:00", "") + "Z" if self.start_time else None,
+            "start_time":      _iso(self.start_time),
+            # Stop pauses the run; Start resumes it. Only reset clears it.
+            "paused":          self.paused,
+            "paused_at":       _iso(self._paused_at),
+            "paused_total_seconds": round(self._paused_total, 3),
+            "active_seconds":  round(self.active_seconds(), 1),
             "packet_count":    self.packet_count,
             "benign_count":    self.benign_count,
             "suspicious_count": self.suspicious_count,

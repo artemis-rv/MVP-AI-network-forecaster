@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ShieldAlert, Shield, Server, Activity } from 'lucide-react';
-import type { DashboardEntity, EntityRiskLevel } from '@/utils/entityRisk';
+import type { DashboardEntity } from '@/utils/entityRisk';
+import { scoreTone, toneColor } from '@/lib/riskTone';
 
 const COLLAPSED_ROWS = 5;
-const LEVEL_DOT: Record<EntityRiskLevel, string> = { High: 'var(--sd-critical)', Medium: 'var(--sd-medium)', Low: 'var(--sd-text-secondary)' };
 
 export interface NetworkEntitiesProps {
   /** Entities of the current live session (see utils/entityRisk), already in priority order. */
@@ -133,10 +133,10 @@ export function NetworkEntities({
                 </td>
                 <td className="sd-nowrap">
                   <span className="sd-badge">
-                    <span className="sd-dot" style={{ '--dot': LEVEL_DOT[node.riskLevel] } as React.CSSProperties} />
+                    <span className="sd-dot" style={{ '--dot': toneColor(scoreTone(node.riskScore)) } as React.CSSProperties} />
                     {node.riskLevel}
                   </span>
-                  <span className="sd-meta sd-num" style={{ marginLeft: 6 }}>{node.riskScore}</span>
+                  <span className="sd-meta sd-num" style={{ marginLeft: 6, color: toneColor(scoreTone(node.riskScore)), fontWeight: 600 }}>{node.riskScore}</span>
                 </td>
                 <td>{node.status}</td>
                 <td className="sd-meta" title={node.reasons.join('\n')}>

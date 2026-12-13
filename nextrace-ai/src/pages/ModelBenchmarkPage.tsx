@@ -1,247 +1,343 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { ShieldCheck, TriangleAlert } from 'lucide-react';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, LabelList } from 'recharts';
+import '@fontsource/jetbrains-mono/latin-400.css';
+import '@fontsource/jetbrains-mono/latin-700.css';
+import './modelBenchmark.css';
 import {
-  BarChart3, GitBranch, ListChecks, Cpu, ShieldCheck, ArrowDown, CheckCircle2,
-  Clock, Layers, Target, Scale, ClipboardCheck,
-} from 'lucide-react';
-import {
-  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, LabelList,
-} from 'recharts';
+  BASELINE, CHANCE_PR_AUC, DATASET, LABEL_ORACLE_F5_PR_AUC, LEAKAGE_CHECKS_PASSED, MODELS, MODEL_ORDER, PLANNED, RECENCY_RULE_F10,
+  RESULTS, SELECTED, SPLIT_NOTE, TASKS,
+  type ModelKey, type ResultRow, type Split, type TaskKey,
+} from '@/data/benchmarkData';
 
-// Measured NF-CICIDS2018-v3 results. Values are fixed; do not recompute or round differently.
-// Next 5 flows:   backend/ml/models/cicids2018/*_next5_v1 (threshold = argmax validation F1).
-// Next 10 seconds: experiments/next10s_forecasting_v1 (threshold = argmax validation recall - FPR, "Youden";
-//                  the F1 rule alerts on ~100% of windows at 82% validation prevalence).
-// Percentages are stored to 3 decimals; ROC-AUC and PR-AUC to 6. Every threshold is chosen on validation; test is evaluated once.
-type ModelKey = 'lr' | 'lstm' | 'attn' | 'tf';
-type Split = 'Test' | 'Validation';
-type TaskKey = 'f5' | 'f10';
+const TASK_KEYS: TaskKey[] = ['f5', 'f10'];
+const SELECTED_NAME = MODELS[SELECTED].label;
 
-interface ResultRow {
-  split: Split;
-  modelKey: ModelKey;
-  threshold: number;
-  accuracy: number;
-  precision: number;
-  recall: number;
-  f1: number;
-  fpr: number;
-  rocAuc: number;
-  prAuc: number;
-}
-
-interface ModelInfo {
-  label: string;
-  color: string;
-  input: string;
-  params: number;
-  f5: { bestEpoch: number; epochsRun: number; trainMin: number };
-  f10: { bestEpoch: number; epochsRun: number; trainMin: number };
-}
-
-const MODELS: Record<ModelKey, ModelInfo> = {
-  lr: { label: 'Logistic Regression', color: '#94a3b8', input: '29,850 flat', params: 29851, f5: { bestEpoch: 1, epochsRun: 4, trainMin: 2.9 }, f10: { bestEpoch: 1, epochsRun: 4, trainMin: 4.1 } },
-  lstm: { label: 'Simple LSTM', color: '#0ea5e9', input: '50 × 131', params: 280913, f5: { bestEpoch: 2, epochsRun: 5, trainMin: 35.6 }, f10: { bestEpoch: 4, epochsRun: 7, trainMin: 65.6 } },
-  attn: { label: 'LSTM + Attention', color: '#6366f1', input: '50 × 131', params: 281042, f5: { bestEpoch: 7, epochsRun: 8, trainMin: 58.0 }, f10: { bestEpoch: 1, epochsRun: 4, trainMin: 38.6 } },
-  tf: { label: 'Transformer', color: '#f59e0b', input: '50 × 131', params: 303697, f5: { bestEpoch: 4, epochsRun: 7, trainMin: 74.8 }, f10: { bestEpoch: 4, epochsRun: 7, trainMin: 107.3 } },
-};
-const MODEL_ORDER: ModelKey[] = ['lr', 'lstm', 'attn', 'tf'];
-const BASELINE: ModelKey = 'lr';
-const SELECTED: ModelKey = 'attn';
-
-const RESULTS: Record<TaskKey, ResultRow[]> = {
-  f5: [
-    { split: 'Test', modelKey: 'lr', threshold: 0.153, accuracy: 66.496, precision: 36.109, recall: 21.428, f1: 26.896, fpr: 15.308, rocAuc: 0.546608, prAuc: 0.328897 },
-    { split: 'Test', modelKey: 'lstm', threshold: 0.406, accuracy: 71.763, precision: 57.708, recall: 6.837, f1: 12.225, fpr: 2.023, rocAuc: 0.546136, prAuc: 0.344246 },
-    { split: 'Test', modelKey: 'attn', threshold: 0.450, accuracy: 71.457, precision: 51.631, recall: 12.055, f1: 19.546, fpr: 4.560, rocAuc: 0.621515, prAuc: 0.389925 },
-    { split: 'Test', modelKey: 'tf', threshold: 0.268, accuracy: 68.902, precision: 29.265, recall: 5.732, f1: 9.586, fpr: 5.593, rocAuc: 0.53627, prAuc: 0.298878 },
-    { split: 'Validation', modelKey: 'lr', threshold: 0.153, accuracy: 78.366, precision: 17.600, recall: 37.717, f1: 24.000, fpr: 17.586, rocAuc: 0.659137, prAuc: 0.176299 },
-    { split: 'Validation', modelKey: 'lstm', threshold: 0.406, accuracy: 88.525, precision: 33.702, recall: 27.603, f1: 30.349, fpr: 5.408, rocAuc: 0.664363, prAuc: 0.289156 },
-    { split: 'Validation', modelKey: 'attn', threshold: 0.450, accuracy: 89.879, precision: 40.755, recall: 25.889, f1: 31.664, fpr: 3.748, rocAuc: 0.696659, prAuc: 0.309596 },
-    { split: 'Validation', modelKey: 'tf', threshold: 0.268, accuracy: 86.511, precision: 28.271, recall: 31.836, f1: 29.948, fpr: 8.044, rocAuc: 0.701431, prAuc: 0.300876 },
-  ],
-  f10: [
-    { split: 'Test', modelKey: 'lr', threshold: 0.736, accuracy: 62.945, precision: 88.980, recall: 59.962, f1: 71.644, fpr: 26.436, rocAuc: 0.737439, prAuc: 0.890083 },
-    { split: 'Test', modelKey: 'lstm', threshold: 0.799, accuracy: 73.057, precision: 90.055, recall: 73.619, f1: 81.012, fpr: 28.943, rocAuc: 0.804154, prAuc: 0.941351 },
-    { split: 'Test', modelKey: 'attn', threshold: 0.680, accuracy: 73.865, precision: 90.500, recall: 74.326, f1: 81.620, fpr: 27.777, rocAuc: 0.806459, prAuc: 0.935241 },
-    { split: 'Test', modelKey: 'tf', threshold: 0.965, accuracy: 41.012, precision: 83.282, recall: 30.581, f1: 44.736, fpr: 21.855, rocAuc: 0.592339, prAuc: 0.838498 },
-    { split: 'Validation', modelKey: 'lr', threshold: 0.736, accuracy: 52.089, precision: 87.568, recall: 48.780, f1: 62.657, fpr: 32.421, rocAuc: 0.620022, prAuc: 0.885424 },
-    { split: 'Validation', modelKey: 'lstm', threshold: 0.799, accuracy: 48.753, precision: 87.759, recall: 43.933, f1: 58.554, fpr: 28.687, rocAuc: 0.610477, prAuc: 0.887187 },
-    { split: 'Validation', modelKey: 'attn', threshold: 0.680, accuracy: 48.863, precision: 88.482, recall: 43.617, f1: 58.431, fpr: 26.581, rocAuc: 0.615091, prAuc: 0.888253 },
-    { split: 'Validation', modelKey: 'tf', threshold: 0.965, accuracy: 40.100, precision: 92.635, recall: 29.662, f1: 44.936, fpr: 11.040, rocAuc: 0.611666, prAuc: 0.89185 },
-  ],
-};
-
-interface TaskInfo {
-  title: string;
-  short: string;
-  target: string;
-  thresholdRule: string;
-  windows: { train: string; val: string; test: string };
-  positive: { train: string; val: string; test: string };
-  note: string;
-}
-
-const TASKS: Record<TaskKey, TaskInfo> = {
-  f5: {
-    title: 'Next 5 flows',
-    short: 'Next 5 flows',
-    target: 'y = 1 if any of the 5 flows after the window is an attack',
-    thresholdRule: 'argmax validation F1',
-    windows: { train: '16,137,599', val: '2,147,083', test: '1,830,307' },
-    positive: { train: '17.3%', val: '9.1%', test: '28.8%' },
-    note: 'A model that never alerts already reaches 71.2% test accuracy, so accuracy is shown for completeness; compare models on PR-AUC (chance level = positive rate) and ROC-AUC (chance 0.5).',
-  },
-  f10: {
-    title: 'Next 10 seconds',
-    short: 'Next 10 s',
-    target: 'y = 1 if an attack flow ends within 10 s after the last input flow',
-    thresholdRule: 'argmax validation (recall − FPR)',
-    windows: { train: '16,137,618', val: '2,147,085', test: '1,830,278' },
-    positive: { train: '39.1%', val: '82.4%', test: '78.1%' },
-    note: 'Most windows are positive (test 78.1%), so PR-AUC must be read against a chance level of 0.781. The F1 threshold rule alerts on almost every window at this prevalence, so these thresholds maximise recall − FPR on validation instead.',
-  },
-};
-
-const SPLIT_NOTE: Record<Split, string> = {
-  Test: 'Test · 03-02 · Bot (unseen)',
-  Validation: 'Validation · 03-01 · Infilteration',
-};
-const TEMPORAL = '#06b6d4';
+/** Gap below which two scores count as level: one seed per model, so smaller differences are not established. */
+const LEVEL = 0.01;
 
 const METRICS = [
-  { key: 'accuracy', label: 'Accuracy' },
-  { key: 'precision', label: 'Precision' },
-  { key: 'recall', label: 'Recall' },
-  { key: 'f1', label: 'F1' },
-  { key: 'fpr', label: 'FPR' },
+  { key: 'accuracy', label: 'Accuracy', lowerIsBetter: false },
+  { key: 'precision', label: 'Precision', lowerIsBetter: false },
+  { key: 'recall', label: 'Recall', lowerIsBetter: false },
+  { key: 'f1', label: 'F1', lowerIsBetter: false },
+  { key: 'fpr', label: 'FPR', lowerIsBetter: true },
 ] as const;
 
-function chartData(task: TaskKey, split: Split) {
-  const rows = RESULTS[task].filter((r) => r.split === split);
-  return METRICS.map((m) => ({
-    metric: m.label,
-    ...Object.fromEntries(rows.map((r) => [r.modelKey, r[m.key]])),
-  }));
-}
-
-const card: React.CSSProperties = {
-  background: 'var(--bg-card)',
-  border: '1px solid var(--border-default)',
-  borderRadius: 12,
-  padding: 20,
-  minWidth: 0,
+const QUESTION: Record<TaskKey, string> = {
+  f5: 'Is any of the next 5 flows an attack?',
+  f10: 'Does any attack flow end in the next 10 seconds?',
 };
 
-const badgeStyle = (color: string, bg: string, border: string): React.CSSProperties => ({
-  fontSize: 9.5,
-  fontWeight: 700,
-  letterSpacing: '0.5px',
-  color,
-  background: bg,
-  border: `1px solid ${border}`,
-  padding: '1px 6px',
-  borderRadius: 4,
-  textTransform: 'uppercase',
-  whiteSpace: 'nowrap',
-});
+const f3 = (v: number) => v.toFixed(3);
+const pct = (v: number) => `${v.toFixed(1)}%`;
+const num = (v: ReactNode) => <span className="mb-mono">{v}</span>;
+/** Sets the numbers inside a plain string in mono, leaving names such as F1 alone. */
+const monoNumbers = (text: string): ReactNode[] =>
+  text.split(/((?<![A-Za-z\d])\d+(?:[.,-]\d+)*%?)/).map((part, i) => (i % 2 ? <span key={i} className="mb-mono">{part}</span> : part));
+
+const testRows = (task: TaskKey) => RESULTS[task].filter((r) => r.split === 'Test');
+const selectedTest = (task: TaskKey) => testRows(task).find((r) => r.modelKey === SELECTED)!;
+
+/** Where the selected model stands on a ranking metric, against the best of the other three. */
+function standing(task: TaskKey, metric: 'prAuc' | 'rocAuc'): ReactNode {
+  const value = selectedTest(task)[metric];
+  const other = testRows(task).filter((r) => r.modelKey !== SELECTED).reduce((a, b) => (b[metric] > a[metric] ? b : a));
+  const name = MODELS[other.modelKey].label;
+  const gap = value - other[metric];
+  const score = num(f3(other[metric]));
+  if (Math.abs(gap) < LEVEL) return <>Level. {name} {score} is slightly {gap > 0 ? 'lower' : 'higher'}.</>;
+  return gap > 0 ? <>Highest of the four. Next: {name} {score}.</> : <>{name} is higher: {score}.</>;
+}
 
 function ModelBadge({ k }: { k: ModelKey }) {
-  if (k === SELECTED) return <span style={badgeStyle('#6366f1', 'rgba(99, 102, 241, 0.18)', 'rgba(99, 102, 241, 0.4)')}>Selected</span>;
-  if (k === BASELINE) return <span style={badgeStyle('var(--text-secondary)', 'var(--bg-input)', 'var(--border-default)')}>Baseline</span>;
+  if (k === SELECTED) return <span className="mb-badge mb-badge-selected">Selected</span>;
+  if (k === BASELINE) return <span className="mb-badge">Baseline</span>;
   return null;
 }
 
-function SectionTitle({ icon, children, sub }: { icon: ReactNode; children: ReactNode; sub?: ReactNode }) {
+function WinnerBanner() {
   return (
-    <div style={{ marginBottom: 14 }}>
-      <h2 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
-        {icon} {children}
+    <section className="mb-card mb-winner" data-testid="winner-banner" aria-labelledby="mb-winner-title">
+      <h2 id="mb-winner-title">
+        Selected model: {SELECTED_NAME}
+        <ModelBadge k={SELECTED} />
       </h2>
-      {sub && <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.5 }}>{sub}</p>}
+      <p className="mb-lead">Chosen for the best test ranking on next 5 flows. On next 10 seconds it only matches the Simple LSTM.</p>
+
+      <div className="mb-winner-targets">
+        {TASK_KEYS.map((task) => {
+          const row = selectedTest(task);
+          return (
+            <div key={task} className="mb-winner-target" data-testid={`winner-${task}`}>
+              <h3>{TASKS[task].title} · unseen Bot test</h3>
+              <div className="mb-pair">
+                <div>
+                  <span className="mb-metric-name">PR-AUC</span>
+                  <span className="mb-big mb-mono">{f3(row.prAuc)}</span>
+                  <p className="mb-compare">Chance level {num(f3(CHANCE_PR_AUC[task].Test))}</p>
+                  <p className="mb-compare">{standing(task, 'prAuc')}</p>
+                </div>
+                <div>
+                  <span className="mb-metric-name">ROC-AUC</span>
+                  <span className="mb-big mb-mono">{f3(row.rocAuc)}</span>
+                  <p className="mb-compare">Chance level {num('0.500')}</p>
+                  <p className="mb-compare">{standing(task, 'rocAuc')}</p>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="mb-verdict" data-testid="leakage-verdict">
+        <div>
+          <ShieldCheck size={17} aria-hidden />
+          <span>
+            <b>Data, thresholds and checkpoints: leakage-safe.</b> Capture days are split in time order. Preprocessing is
+            fitted on training days only. {num(LEAKAGE_CHECKS_PASSED)} of {num(LEAKAGE_CHECKS_PASSED)} automated data checks passed.
+            All four models use the same data, split and training settings; one seed, no hyperparameter search.
+          </span>
+        </div>
+        <div className="mb-verdict-caveat">
+          <TriangleAlert size={17} aria-hidden />
+          <span>
+            <b>Model choice: not blind to the test day.</b> No selection rule was recorded in advance. {SELECTED_NAME} was
+            picked with test scores in view.
+          </span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function TargetCard({ task }: { task: TaskKey }) {
+  const t = TASKS[task];
+  const row = selectedTest(task);
+  const chance = CHANCE_PR_AUC[task].Test;
+  return (
+    <div className="mb-card" data-testid={`section-${task}`}>
+      <h2>{t.title}</h2>
+      <p className="mb-lead">{monoNumbers(QUESTION[task])}</p>
+      <dl className="mb-facts">
+        <div>
+          <dt>Positive rate, test</dt>
+          <dd className="mb-mono">{t.positive.test}<small>train {t.positive.train}</small></dd>
+        </div>
+        <div>
+          <dt>PR-AUC</dt>
+          <dd className="mb-mono">{f3(row.prAuc)}<small>chance {f3(chance)}</small></dd>
+        </div>
+        <div>
+          <dt>ROC-AUC</dt>
+          <dd className="mb-mono">{f3(row.rocAuc)}<small>chance 0.500</small></dd>
+        </div>
+      </dl>
+      <p className="mb-muted">Selected model: <b>{SELECTED_NAME}</b></p>
+      <p className="mb-muted">
+        {task === 'f5' ? (
+          <>PR-AUC is {num(f3(row.prAuc - chance))} above chance. Five flows span a median of only {num('59 ms')}.</>
+        ) : (
+          <>Most windows are positive, so chance is high. PR-AUC is {num(f3(row.prAuc - chance))} above it.</>
+        )}
+      </p>
     </div>
   );
 }
 
-function KeyValueList({ rows }: { rows: [string, string][] }) {
+function Caveats() {
+  const rule = RECENCY_RULE_F10.Test;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-      {rows.map(([k, v]) => (
-        <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 12.5, paddingBottom: 6, borderBottom: '1px solid var(--border-subtle)' }}>
-          <span style={{ color: 'var(--text-muted)' }}>{k}</span>
-          <span style={{ color: 'var(--text-primary)', fontWeight: 600, fontFamily: /^[\d,]+$/.test(v) ? 'var(--font-mono)' : undefined, textAlign: 'right' }}>{v}</span>
+    <section className="mb-card" data-testid="benchmark-caveats">
+      <h2>Read before comparing</h2>
+      <div className="mb-caveats">
+        <div>
+          <h3>Thresholds</h3>
+          <p>
+            Computed from validation data only, never from test scores. Next 10 s uses a second rule, added after the planned
+            F1 rule alerted on almost everything on validation.
+          </p>
         </div>
+        <div>
+          <h3>No early warning</h3>
+          <p>Neither target shows evidence of a warning before an attack starts. Almost all correct alerts come while an attack is under way.</p>
+        </div>
+        <div>
+          <h3>A simple rule comes close</h3>
+          <p>
+            Next 10 s: time since the existing detector last alerted scores PR-AUC {num(f3(rule.prAuc))} (chance{' '}
+            {num(f3(CHANCE_PR_AUC.f10.Test))}) and ROC-AUC {num(f3(rule.rocAuc))} on test. It needs no training on this target.
+            It reuses the existing trained current-flow detector and remembers beyond the {num(50)}-flow input. On validation
+            it beats all four models.
+          </p>
+        </div>
+        <div>
+          <h3>Narrow evidence</h3>
+          <p>One test day, one unseen attack class, one seed per model. Small gaps between models are not established.</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function TaskToggle({ value, onChange, idPrefix, label }: {
+  value: TaskKey; onChange: (t: TaskKey) => void; idPrefix: string; label: string;
+}) {
+  return (
+    <div className="mb-toggle" role="group" aria-label={label}>
+      {TASK_KEYS.map((k) => (
+        <button key={k} type="button" aria-pressed={value === k} data-testid={`${idPrefix}-${k}`} onClick={() => onChange(k)}>
+          {TASKS[k].short}
+        </button>
       ))}
     </div>
   );
 }
 
-const pct = (v: number) => `${v.toFixed(1)}%`;
+function chartData(rows: ResultRow[]) {
+  return METRICS.map((m) => ({ metric: m.label, ...Object.fromEntries(rows.map((r) => [r.modelKey, r[m.key]])) }));
+}
 
-function ResultsTable({ task }: { task: TaskKey }) {
-  const th: React.CSSProperties = { textAlign: 'left', padding: '10px 9px', fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', borderBottom: '1px solid var(--border-default)', whiteSpace: 'nowrap' };
-  const td: React.CSSProperties = { padding: '10px 9px', fontSize: 13, color: 'var(--text-primary)', borderBottom: '1px solid var(--border-subtle)', whiteSpace: 'nowrap' };
-  const num: React.CSSProperties = { ...td, textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 12.5 };
-  const rows = RESULTS[task];
-  const groupHead = (label: string): React.CSSProperties => ({
-    ...th, textAlign: 'center', fontSize: 10, borderBottom: '1px solid var(--border-subtle)', paddingBottom: 4,
-    color: label === 'rank' ? 'var(--primary)' : 'var(--text-muted)',
+function SplitChart({ task, split }: { task: TaskKey; split: Split }) {
+  const rows = RESULTS[task].filter((r) => r.split === split);
+  const leaders = METRICS.map((m) => {
+    const best = rows.reduce((a, b) => ((m.lowerIsBetter ? b[m.key] < a[m.key] : b[m.key] > a[m.key]) ? b : a));
+    return { key: m.key, label: m.lowerIsBetter ? `${m.label} (lowest)` : m.label, model: best.modelKey, value: best[m.key] };
   });
+  const wins = leaders.filter((l) => l.model === SELECTED).length;
+  // Five axis labels do not fit side by side in a narrow panel, so they are angled there.
+  const [narrow, setNarrow] = useState(false);
 
   return (
-    <div style={{ overflowX: 'auto' }}>
-      <table data-testid={`benchmark-table-${task}`} style={{ width: '100%', borderCollapse: 'collapse', minWidth: 980 }}>
+    <div style={{ minWidth: 0 }} data-testid={`chart-${task}-${split.toLowerCase()}`}>
+      <h3>{monoNumbers(SPLIT_NOTE[split])}</h3>
+      <div style={{ width: '100%', height: 260 }}>
+        <ResponsiveContainer onResize={(width) => setNarrow(width < 340)}>
+          <BarChart data={chartData(rows)} margin={{ top: 20, right: 8, left: -12, bottom: 0 }} barCategoryGap="16%" barGap={2}>
+            <CartesianGrid stroke="var(--border-subtle)" vertical={false} />
+            <XAxis dataKey="metric" interval={0} {...(narrow ? { angle: -40, textAnchor: 'end' as const, height: 56 } : {})} tick={{ fontSize: 11.5, fill: 'var(--text-muted)' }} axisLine={{ stroke: 'var(--border-default)' }} tickLine={false} />
+            {/* Fixed 0-100% scale on every panel so bar heights are directly comparable. */}
+            <YAxis
+              domain={[0, 100]}
+              ticks={[0, 25, 50, 75, 100]}
+              tickFormatter={(v) => `${v}%`}
+              tick={{ fontSize: 10, fill: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}
+              axisLine={false}
+              tickLine={false}
+            />
+            <Tooltip
+              cursor={{ fill: 'var(--bg-card-hover)' }}
+              contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', borderRadius: 8, fontSize: 11.5 }}
+              labelStyle={{ color: 'var(--text-primary)', fontWeight: 700 }}
+              itemStyle={{ color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}
+              formatter={(value, name) => [pct(Number(value)), name]}
+            />
+            {MODEL_ORDER.map((k) => (
+              <Bar
+                key={k}
+                dataKey={k}
+                name={MODELS[k].label}
+                fill={`var(--mb-${k}-fill)`}
+                stroke={`var(--mb-${k}-stroke)`}
+                strokeWidth={1.5}
+                strokeDasharray={k === 'tf' ? '4 2' : undefined}
+                radius={[4, 4, 0, 0]}
+                maxBarSize={22}
+              >
+                {/* Only the selected model is labelled. Other values are in the tooltip and the full tables. */}
+                {k === SELECTED && (
+                  <LabelList
+                    dataKey={k}
+                    position="top"
+                    formatter={(v) => `${Number(v).toFixed(0)}`}
+                    style={{ fontSize: 10.5, fontWeight: 700, fill: 'var(--mb-accent)', fontFamily: 'var(--font-mono)' }}
+                  />
+                )}
+              </Bar>
+            ))}
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <p className="mb-muted">{SELECTED_NAME} is best on {num(wins)} of {num(METRICS.length)} here. Best per metric:</p>
+      <div className="mb-best">
+        {leaders.map((l) => (
+          <span key={l.key} className={l.model === SELECTED ? 'mb-best-selected' : undefined}>
+            {l.label}: {MODELS[l.model].label} {num(pct(l.value))}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MetricComparison() {
+  const [task, setTask] = useState<TaskKey>('f5');
+  return (
+    <section className="mb-card" data-testid="metric-comparison">
+      <div className="mb-row">
+        <div>
+          <h2>Metric comparison</h2>
+          <p className="mb-muted">
+            At each model's threshold ({TASKS[task].thresholdRule}). For FPR, lower is better. Rank models on PR-AUC and ROC-AUC.
+          </p>
+        </div>
+        <TaskToggle value={task} onChange={setTask} idPrefix="chart-tab" label="Target shown in the charts" />
+      </div>
+      <div className="mb-legend">
+        {MODEL_ORDER.map((k) => (
+          <span key={k}>
+            <i className={`mb-swatch mb-swatch-${k}`} style={{ background: `var(--mb-${k}-fill)`, borderColor: `var(--mb-${k}-stroke)` }} />
+            {MODELS[k].label}
+            {k === SELECTED && <ModelBadge k={k} />}
+          </span>
+        ))}
+      </div>
+      <div className="mb-charts">
+        <SplitChart task={task} split="Test" />
+        <SplitChart task={task} split="Validation" />
+      </div>
+    </section>
+  );
+}
+
+function ResultsTable({ task }: { task: TaskKey }) {
+  const rows = RESULTS[task];
+  return (
+    <div className="mb-scroll">
+      <table className="mb-table" data-testid={`benchmark-table-${task}`}>
         <thead>
           <tr>
-            <th style={{ ...th, borderBottom: 'none' }} colSpan={3} />
-            <th style={groupHead('threshold')} colSpan={5}>At the validation-selected threshold</th>
-            <th style={groupHead('rank')} colSpan={2}>Threshold-free</th>
+            <th colSpan={2} />
+            <th className="mb-group" colSpan={2}>Threshold-free</th>
+            <th className="mb-group" colSpan={6}>At the validation-selected threshold</th>
           </tr>
           <tr>
-            <th style={th}>Split</th>
-            <th style={th}>Model</th>
-            <th style={{ ...th, textAlign: 'right' }}>Threshold</th>
-            <th style={{ ...th, textAlign: 'right' }}>Accuracy</th>
-            <th style={{ ...th, textAlign: 'right' }}>Precision</th>
-            <th style={{ ...th, textAlign: 'right' }}>Recall</th>
-            <th style={{ ...th, textAlign: 'right' }}>F1</th>
-            <th style={{ ...th, textAlign: 'right' }}>FPR</th>
-            <th style={{ ...th, textAlign: 'right' }}>ROC-AUC</th>
-            <th style={{ ...th, textAlign: 'right' }}>PR-AUC</th>
+            <th className="mb-left">Split</th>
+            <th className="mb-left">Model</th>
+            <th>PR-AUC</th>
+            <th>ROC-AUC</th>
+            <th>Threshold</th>
+            {METRICS.map((m) => <th key={m.key}>{m.label}</th>)}
           </tr>
         </thead>
         <tbody>
           {rows.map((r, i) => {
             const firstOfSplit = i === 0 || rows[i - 1].split !== r.split;
-            const m = MODELS[r.modelKey];
-            const isSel = r.modelKey === SELECTED;
-            const strong: React.CSSProperties = { ...num, fontWeight: isSel ? 700 : 400 };
+            const classes = [firstOfSplit && i > 0 ? 'mb-split-start' : '', r.modelKey === SELECTED ? 'mb-selected-row' : ''].join(' ').trim();
             return (
-              <tr
-                key={`${r.split}-${r.modelKey}`}
-                style={{
-                  borderTop: firstOfSplit && i > 0 ? '2px solid var(--border-default)' : undefined,
-                  background: isSel ? 'rgba(99, 102, 241, 0.10)' : undefined,
-                }}
-              >
-                <td style={{ ...td, color: 'var(--text-secondary)', fontWeight: firstOfSplit ? 600 : 400, borderLeft: isSel ? '3px solid #6366f1' : '3px solid transparent' }}>
-                  {firstOfSplit ? SPLIT_NOTE[r.split] : ''}
-                </td>
-                <td style={{ ...td, fontWeight: isSel ? 700 : 400 }}>
+              <tr key={`${r.split}-${r.modelKey}`} className={classes || undefined}>
+                <td className="mb-left">{firstOfSplit ? monoNumbers(SPLIT_NOTE[r.split]) : ''}</td>
+                <td className="mb-left">
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ width: 8, height: 8, borderRadius: 2, background: m.color, boxShadow: isSel ? `0 0 8px ${m.color}` : undefined }} />
-                    <span style={{ color: isSel ? '#6366f1' : undefined }}>{m.label}</span>
+                    {MODELS[r.modelKey].label}
                     <ModelBadge k={r.modelKey} />
                   </span>
                 </td>
-                <td style={strong}>{r.threshold.toFixed(3)}</td>
-                <td style={strong}>{pct(r.accuracy)}</td>
-                <td style={strong}>{pct(r.precision)}</td>
-                <td style={strong}>{pct(r.recall)}</td>
-                <td style={strong}>{pct(r.f1)}</td>
-                <td style={strong}>{pct(r.fpr)}</td>
-                <td style={strong}>{r.rocAuc.toFixed(3)}</td>
-                <td style={strong}>{r.prAuc.toFixed(3)}</td>
+                <td className="mb-mono">{f3(r.prAuc)}<small>chance {f3(CHANCE_PR_AUC[task][r.split])}</small></td>
+                <td className="mb-mono">{f3(r.rocAuc)}</td>
+                <td className="mb-mono">{f3(r.threshold)}</td>
+                {METRICS.map((m) => <td key={m.key} className="mb-mono">{pct(r[m.key])}</td>)}
               </tr>
             );
           })}
@@ -251,316 +347,196 @@ function ResultsTable({ task }: { task: TaskKey }) {
   );
 }
 
-function TaskSection({ task, index }: { task: TaskKey; index: number }) {
+function FullResults() {
+  const [task, setTask] = useState<TaskKey>('f5');
   const t = TASKS[task];
+  const windows = [
+    ['Train windows', t.windows.train, t.positive.train],
+    ['Validation windows', t.windows.val, t.positive.val],
+    ['Test windows', t.windows.test, t.positive.test],
+  ];
   return (
-    <section style={{ ...card, borderTop: `3px solid ${task === 'f5' ? 'var(--primary)' : TEMPORAL}` }} data-testid={`section-${task}`}>
-      <SectionTitle
-        icon={<ListChecks size={16} color={task === 'f5' ? 'var(--primary)' : TEMPORAL} />}
-        sub={<>Target: {t.target}. Threshold rule: {t.thresholdRule}, frozen before a single test evaluation.</>}
-      >
-        Table {index} · Forecasting target: {t.title}
-      </SectionTitle>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-        {[
-          ['Train windows', t.windows.train, t.positive.train],
-          ['Validation windows', t.windows.val, t.positive.val],
-          ['Test windows', t.windows.test, t.positive.test],
-        ].map(([k, v, p]) => (
-          <span key={k} style={{ fontSize: 11.5, color: 'var(--text-secondary)', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: 6, padding: '4px 9px' }}>
-            {k}: <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)', fontWeight: 600 }}>{v}</span> · {p} positive
-          </span>
-        ))}
-      </div>
-      <ResultsTable task={task} />
-      <p style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 10, lineHeight: 1.55 }}>{t.note}</p>
+    <section className="mb-card">
+      <details data-testid="full-results">
+        <summary>
+          <h2>Full numerical results</h2>
+          <span className="mb-muted">Both targets, all four models, test and validation.</span>
+        </summary>
+        <TaskToggle value={task} onChange={setTask} idPrefix="table-tab" label="Target shown in the table" />
+        <div className="mb-chips">
+          {windows.map(([name, count, positive]) => (
+            <span key={name}>{name}: <b className="mb-mono">{count}</b> · {num(positive)} positive</span>
+          ))}
+        </div>
+        <p className="mb-muted" style={{ marginBottom: 10 }}>Target: {monoNumbers(t.target)}. Threshold rule: {t.thresholdRule}.</p>
+        <ResultsTable task={task} />
+        <p className="mb-muted" style={{ marginTop: 10 }}>{monoNumbers(t.note)}</p>
+      </details>
     </section>
   );
 }
 
-function SplitChart({ task, split }: { task: TaskKey; split: Split }) {
-  return (
-    <div style={{ minWidth: 0 }} data-testid={`chart-${task}-${split.toLowerCase()}`}>
-      <h3 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}>{SPLIT_NOTE[split]}</h3>
-      <div style={{ width: '100%', height: 290 }}>
-        <ResponsiveContainer>
-          <BarChart data={chartData(task, split)} margin={{ top: 20, right: 8, left: -12, bottom: 0 }} barCategoryGap="16%">
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
-            <XAxis dataKey="metric" tick={{ fontSize: 11.5, fill: 'var(--text-muted)' }} axisLine={{ stroke: 'var(--border-default)' }} tickLine={false} />
-            {/* Fixed 0-100% scale on every panel so bar heights are directly comparable. */}
-            <YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(v) => `${v}%`} tick={{ fontSize: 10, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} />
-            <Tooltip
-              cursor={{ fill: 'var(--bg-card-hover)' }}
-              contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border-default)', borderRadius: 8, fontSize: 11 }}
-              formatter={(value, name) => [`${Number(value).toFixed(1)}%`, name]}
-            />
-            <Legend itemSorter={null} wrapperStyle={{ fontSize: 11, paddingTop: 4 }} />
-            {MODEL_ORDER.map((k) => (
-              <Bar
-                key={k}
-                dataKey={k}
-                name={MODELS[k].label}
-                fill={MODELS[k].color}
-                radius={[4, 4, 0, 0]}
-                maxBarSize={22}
-                stroke={k === SELECTED ? '#4f46e5' : undefined}
-                strokeWidth={k === SELECTED ? 1.5 : 0}
-              >
-                <LabelList
-                  dataKey={k}
-                  position="top"
-                  formatter={(v) => `${Number(v).toFixed(0)}`}
-                  style={{ fontSize: 8.5, fill: k === SELECTED ? '#6366f1' : 'var(--text-secondary)', fontWeight: k === SELECTED ? 700 : 400 }}
-                />
-              </Bar>
-            ))}
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
-    </div>
-  );
-}
-
-type StageStatus = 'done' | 'current' | 'next' | 'planned';
-
-const STATUS_STYLE: Record<StageStatus, { label: string; color: string; bg: string }> = {
-  done: { label: 'IMPLEMENTED', color: 'var(--color-live)', bg: 'var(--color-live-light)' },
-  current: { label: 'CURRENT', color: TEMPORAL, bg: 'rgba(6, 182, 212, 0.12)' },
-  next: { label: 'NEXT', color: 'var(--color-warning)', bg: 'var(--color-warning-light)' },
-  planned: { label: 'PLANNED', color: 'var(--text-muted)', bg: 'var(--bg-input)' },
+const ARCHITECTURE: Record<ModelKey, { summary: string; lines: string[] }> = {
+  lr: {
+    summary: 'Linear model on the flattened window.',
+    lines: ['logit = wᵀx + b', '3,750 numeric + 26,100 one-hot = 29,850 features', 'L2 via weight decay 1e-5'],
+  },
+  lstm: {
+    summary: 'Reads the flows in order. Keeps the last state.',
+    lines: ['2-layer LSTM, 128 hidden units, dropout 0.2', 'Final hidden state, then 128, 64, 1', 'Categorical embeddings: 56 dims'],
+  },
+  attn: {
+    summary: 'Same LSTM, plus learned weights over all 50 steps.',
+    lines: ['Temporal attention over all 50 outputs', 'Linear(128 to 1) scorer, softmax over time', 'Context vector, then 128, 64, 1'],
+  },
+  tf: {
+    summary: 'Self-attention encoder over the 50 flows.',
+    lines: ['2 encoder layers, d_model 128, 4 heads', 'Feed-forward 256, dropout 0.2, GELU', '[CLS] token and learned positions (51)', 'CLS output, then 128, 64, 1'],
+  },
 };
 
-function Pipeline({ stages }: { stages: { name: string; status: StageStatus }[] }) {
+function ModelCards() {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch' }}>
-      {stages.map((s, i) => {
-        const st = STATUS_STYLE[s.status];
-        const future = s.status === 'next' || s.status === 'planned';
-        return (
-          <div key={s.name} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-            <div
-              data-testid={`stage-${s.name}`}
-              style={{
-                width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
-                padding: '8px 12px', borderRadius: 8, fontSize: 12.5, fontWeight: 600,
-                color: future ? 'var(--text-muted)' : 'var(--text-primary)',
-                background: future ? 'transparent' : 'var(--bg-card-hover)',
-                border: `1px ${future ? 'dashed' : 'solid'} ${future ? 'var(--border-default)' : st.color}`,
-              }}
-            >
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {future ? <Clock size={14} /> : <CheckCircle2 size={14} color={st.color} />}
-                {s.name}
-              </span>
-              <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '0.6px', color: st.color, background: st.bg, padding: '2px 7px', borderRadius: 999 }}>
-                {st.label}
-              </span>
+    <section data-testid="model-cards">
+      <h2>Model architecture</h2>
+      <div className="mb-models">
+        {MODEL_ORDER.map((k) => {
+          const m = MODELS[k];
+          return (
+            <div key={k} className={`mb-card mb-model${k === SELECTED ? ' mb-model-selected' : ''}`} data-testid={`model-card-${k}`}>
+              <div className="mb-model-head">
+                <h3>{m.label}</h3>
+                <ModelBadge k={k} />
+              </div>
+              <p className="mb-muted">{monoNumbers(ARCHITECTURE[k].summary)}</p>
+              <p className="mb-muted">{num(m.params.toLocaleString('en-US'))} parameters</p>
+              <details>
+                <summary>Details and training run</summary>
+                <ul className="mb-lines mb-mono">
+                  {ARCHITECTURE[k].lines.map((line) => <li key={line}>{line}</li>)}
+                  <li>Input {m.input}</li>
+                  <li>Next 5 flows: best epoch {m.f5.bestEpoch} of {m.f5.epochsRun}, {m.f5.trainMin.toFixed(1)} min</li>
+                  <li>Next 10 s: best epoch {m.f10.bestEpoch} of {m.f10.epochsRun}, {m.f10.trainMin.toFixed(1)} min</li>
+                </ul>
+              </details>
             </div>
-            {i < stages.length - 1 && <ArrowDown size={13} color="var(--text-muted)" style={{ margin: '2px 0' }} />}
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function KeyValues({ title, rows }: { title: string; rows: [string, ReactNode][] }) {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <h3>{title}</h3>
+      <dl className="mb-kv">
+        {rows.map(([k, v]) => (
+          <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
+        ))}
+      </dl>
     </div>
   );
 }
 
-function Bullets({ items }: { items: ReactNode[] }) {
+function Controls() {
+  const rule = RECENCY_RULE_F10.Validation;
   return (
-    <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 7 }}>
-      {items.map((t, i) => (
-        <li key={i} style={{ display: 'flex', gap: 8, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-          <span style={{ color: TEMPORAL, flexShrink: 0 }}>•</span>
-          <span>{t}</span>
-        </li>
-      ))}
-    </ul>
+    <section className="mb-card">
+      <details data-testid="experimental-controls">
+        <summary>
+          <h2>Experimental controls (validity)</h2>
+          <span className="mb-muted">Training protocol, data and leakage controls, selection.</span>
+        </summary>
+        <div className="mb-grid">
+          <div data-testid="training-protocol">
+            <KeyValues title="Training protocol (same for all models)" rows={[
+              ['Optimizer', num('Adam, lr 1e-3, weight decay 1e-5')],
+              ['Batch size / seed', num('2048 / 42')],
+              ['Loss', 'BCE with logits, no class weighting'],
+              ['Epoch sampling', monoNumbers('all positives + seeded 25% of negatives')],
+              ['Windows per epoch', num('6,128,327 (5 flows) · 8,769,158 (10 s)')],
+              ['Epochs', num('max 8, patience 3')],
+              ['Checkpoint', 'best validation PR-AUC'],
+              ['Input', monoNumbers('50 latest flows, 75 numeric + 6 categorical each')],
+            ]} />
+          </div>
+          <div data-testid="data-integrity">
+            <KeyValues title="Data and leakage controls" rows={[
+              ['Dataset', num(DATASET)],
+              ['Train', num('02-14 to 02-28 (8 sessions)')],
+              ['Validation', num('03-01 · Infilteration')],
+              ['Test', num('03-02 · Bot, absent from training')],
+              ['Ordering', 'flow end time, fixed tie-break'],
+              ['Scaler and encoders', 'fitted on training sessions only'],
+              ['Host-history features', 'past flows only'],
+              ['Model inputs', 'no labels, raw IPs or absolute timestamps'],
+              ['Windows and horizons', 'never cross a session or split'],
+              ['Incomplete horizons', 'excluded, never labelled 0'],
+              ['Test labels', 'not used for thresholds or checkpoints'],
+            ]} />
+          </div>
+          <div data-testid="selection-controls">
+            <KeyValues title="Model selection and open gaps" rows={[
+              ['Selection rule', 'none recorded in advance'],
+              ['Test scores seen when choosing', 'yes'],
+              ['Validation PR-AUC, next 5 flows', `also ranks ${SELECTED_NAME} first`],
+              ['Validation PR-AUC, next 10 s', 'ranks the Transformer first'],
+              ['Simple rule on validation, next 10 s', <>above all four: PR-AUC {num(f3(rule.prAuc))} (chance {num(f3(CHANCE_PR_AUC.f10.Validation))}), ROC-AUC {num(f3(rule.rocAuc))}</>],
+              ['F1 threshold, next 10 s', 'alerts on nearly every window; not shown'],
+              ['Label oracle, next 5 flows (not deployable)', <>PR-AUC {num(f3(LABEL_ORACLE_F5_PR_AUC))} (chance {num(f3(CHANCE_PR_AUC.f5.Test))}), above all four on test</>],
+              ['Validation day', 'one attack class'],
+              ['Repeated seeds', 'not run'],
+            ]} />
+          </div>
+        </div>
+      </details>
+    </section>
+  );
+}
+
+const CURRENT_STAGES = [
+  'NF-CICIDS2018-v3 data', 'Leakage-safe preprocessing', 'Session split', 'Host-history features',
+  'Next-5-flow and next-10-second targets', 'Four-model benchmark',
+];
+
+function PipelineStatus() {
+  return (
+    <section className="mb-card" data-testid="pipeline-status">
+      <h2>Pipeline status</h2>
+      <div className="mb-pipeline">
+        <strong>Current Model Pipeline: implemented</strong>
+        {CURRENT_STAGES.map((s) => <span key={s} className="mb-stage">{s}</span>)}
+      </div>
+      <div className="mb-pipeline">
+        <strong>Planned Research Pipeline: no results yet</strong>
+        {PLANNED.map((s) => <span key={s} className="mb-stage mb-stage-planned">{s}</span>)}
+      </div>
+    </section>
   );
 }
 
 export function ModelBenchmarkPage() {
-  const [chartTask, setChartTask] = useState<TaskKey>('f5');
-
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20, maxWidth: 1400, margin: '0 auto', width: '100%' }}>
-      {/* Header */}
-      <div>
-        <h1 style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 12 }}>
-          <BarChart3 size={24} color="var(--primary)" /> Model Benchmark
-        </h1>
-        <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
-          NF-CICIDS2018-v3 · attack forecasting over two horizons (next 5 flows, next 10 seconds) · Logistic Regression baseline vs Simple LSTM, LSTM + Attention, Transformer · one frozen protocol
+    <div className="mb">
+      <header>
+        <h1>Model Benchmark</h1>
+        <p className="mb-lead">
+          Four models read the last {num(50)} network flows and predict whether attack traffic comes next, tested on a later
+          day ({num(2)} March {num(2018)}, Bot attacks) that training never saw.
         </p>
+      </header>
+      <WinnerBanner />
+      <div className="mb-grid" data-testid="benchmark-setup">
+        {TASK_KEYS.map((task) => <TargetCard key={task} task={task} />)}
       </div>
-
-      {/* Setup: target, baseline, protocol */}
-      <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }} data-testid="benchmark-setup">
-        <div style={{ ...card, borderTop: '3px solid var(--primary)' }} data-testid="setup-target">
-          <SectionTitle icon={<Target size={16} color="var(--primary)" />}>Forecasting targets</SectionTitle>
-          <Bullets items={[
-            <>Input: the <b>50 most recent flows</b> (75 numeric + 6 categorical features each); no labels, future flows, raw IPs or timestamps.</>,
-            <><b>Next 5 flows</b>: alert if any of the 5 flows after the window is an attack (median span 59 ms on the test day).</>,
-            <><b>Next 10 seconds</b>: alert if any attack flow ends within 10 s after the last input flow (median 712 flows on the test day).</>,
-            'One probability per window; an alert is raised when it reaches the model’s threshold.',
-          ]} />
-        </div>
-        <div style={{ ...card, borderTop: `3px solid ${MODELS.lr.color}` }} data-testid="setup-baseline">
-          <SectionTitle icon={<Scale size={16} color={MODELS.lr.color} />}>Baseline model</SectionTitle>
-          <Bullets items={[
-            <><b>Logistic Regression</b> is the classical baseline: logit = wᵀx + b on the same 50-flow window, flattened to 29,850 features.</>,
-            'Trained with exactly the same data, sampling, optimiser and threshold rule as the three neural models.',
-            'A neural model is only useful if it beats this baseline on PR-AUC and ROC-AUC on the unseen test day.',
-            <><b>Selected model</b>: LSTM + Attention, the best next-5-flow ranking and level with the Simple LSTM for next 10 seconds.</>,
-          ]} />
-        </div>
-        <div style={{ ...card, borderTop: '3px solid var(--color-live)' }} data-testid="setup-protocol">
-          <SectionTitle icon={<ClipboardCheck size={16} color="var(--color-live)" />}>Evaluation protocol</SectionTitle>
-          <KeyValueList rows={[
-            ['Split', 'chronological, by capture session'],
-            ['Train', '02-14 … 02-28 (8 sessions)'],
-            ['Validation', '03-01 · Infilteration'],
-            ['Test', '03-02 · Bot (never seen in training)'],
-            ['Threshold', 'chosen on validation only, frozen'],
-            ['Test evaluation', 'once, after the threshold is frozen'],
-            ['Primary metrics', 'PR-AUC and ROC-AUC (threshold-free)'],
-          ]} />
-        </div>
-      </section>
-
-      {/* Results tables, one per target */}
-      <TaskSection task="f5" index={1} />
-      <TaskSection task="f10" index={2} />
-
-      {/* Metric charts */}
-      <section style={card}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-          <SectionTitle
-            icon={<BarChart3 size={16} color="var(--primary)" />}
-            sub="Accuracy, precision, recall, F1 and false positive rate at each model's validation-selected threshold, on a fixed 0–100% axis. For FPR, lower means fewer false alarms."
-          >
-            Metric Comparison
-          </SectionTitle>
-          <div role="tablist" style={{ display: 'flex', gap: 4, background: 'var(--bg-input)', border: '1px solid var(--border-default)', borderRadius: 8, padding: 3 }}>
-            {(['f5', 'f10'] as TaskKey[]).map((k) => (
-              <button
-                key={k}
-                role="tab"
-                aria-selected={chartTask === k}
-                data-testid={`chart-tab-${k}`}
-                onClick={() => setChartTask(k)}
-                style={{
-                  fontSize: 12, fontWeight: 600, padding: '5px 12px', borderRadius: 6, border: 'none', cursor: 'pointer',
-                  background: chartTask === k ? 'var(--bg-card)' : 'transparent',
-                  color: chartTask === k ? 'var(--text-primary)' : 'var(--text-muted)',
-                  boxShadow: chartTask === k ? '0 1px 2px rgba(0,0,0,0.15)' : undefined,
-                }}
-              >
-                {TASKS[k].short}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 440px), 1fr))', gap: 24 }}>
-          <SplitChart task={chartTask} split="Test" />
-          <SplitChart task={chartTask} split="Validation" />
-        </div>
-      </section>
-
-      {/* Model details */}
-      <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }} data-testid="model-cards">
-        {([
-          ['lr', ['Classical linear baseline: logit = wᵀx + b', 'Same 50-flow window, flattened', '3,750 numeric + 26,100 one-hot = 29,850 features', 'L2 via weight decay 1e-5']],
-          ['lstm', ['2-layer LSTM, 128 hidden units, dropout 0.2', 'Final hidden state → 128 → 64 → 1', 'No attention', 'Categorical embeddings: 56 dims']],
-          ['attn', ['Same LSTM as Simple LSTM', 'Temporal attention over all 50 outputs', 'Linear(128 → 1) scorer, softmax over time', 'Context vector → 128 → 64 → 1']],
-          ['tf', ['Encoder-only, 2 layers, d_model 128, 4 heads', 'Feed-forward 256, dropout 0.2, GELU', '[CLS] token + learned positions (51)', 'CLS output → 128 → 64 → 1']],
-        ] as [ModelKey, string[]][]).map(([k, items]) => {
-          const isSel = k === SELECTED;
-          const m = MODELS[k];
-          return (
-            <div
-              key={k}
-              style={{
-                ...card,
-                borderTop: `3px solid ${m.color}`,
-                border: isSel ? `2px solid ${m.color}` : '1px solid var(--border-default)',
-                background: isSel ? 'rgba(99, 102, 241, 0.05)' : 'var(--bg-card)',
-                boxShadow: isSel ? '0 0 16px rgba(99, 102, 241, 0.15)' : undefined,
-              }}
-            >
-              <SectionTitle icon={<Cpu size={16} color={m.color} />}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  {m.label}
-                  <ModelBadge k={k} />
-                </span>
-              </SectionTitle>
-              <Bullets
-                items={[
-                  ...items,
-                  `${m.params.toLocaleString('en-US')} parameters · input ${m.input}`,
-                  `Next 5 flows: best epoch ${m.f5.bestEpoch} of ${m.f5.epochsRun} · ${m.f5.trainMin.toFixed(1)} min`,
-                  `Next 10 s: best epoch ${m.f10.bestEpoch} of ${m.f10.epochsRun} · ${m.f10.trainMin.toFixed(1)} min`,
-                ]}
-              />
-            </div>
-          );
-        })}
-      </section>
-
-      {/* Training protocol */}
-      <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
-        <div style={{ ...card, borderTop: `3px solid ${TEMPORAL}` }} data-testid="training-protocol">
-          <SectionTitle icon={<ShieldCheck size={16} color={TEMPORAL} />}>Training protocol (identical for all models and targets)</SectionTitle>
-          <KeyValueList rows={[
-            ['Optimizer', 'Adam, lr 1e-3, weight decay 1e-5'],
-            ['Batch size / seed', '2048 / 42'],
-            ['Loss', 'BCE with logits, no class weighting'],
-            ['Epoch sampling', 'all positives + seeded 25% of negatives'],
-            ['Windows per epoch', '6,128,327 (5 flows) · 8,769,158 (10 s)'],
-            ['Epochs', 'max 8, early-stopping patience 3'],
-            ['Checkpoint', 'best validation PR-AUC'],
-          ]} />
-        </div>
-        <div style={{ ...card, borderTop: '3px solid var(--color-live)' }} data-testid="data-integrity">
-          <SectionTitle icon={<ShieldCheck size={16} color="var(--color-live)" />}>Data and leakage controls</SectionTitle>
-          <KeyValueList rows={[
-            ['Dataset', 'NF-CICIDS2018-v3 · 20,115,529 flows'],
-            ['Ordering', 'flow end time, fixed tie-break'],
-            ['Scaler and encoders', 'fitted on training sessions only'],
-            ['Host-history features', 'computed from past flows only'],
-            ['Windows and horizons', 'never cross a session or split'],
-            ['Incomplete horizons', 'excluded, never labelled 0'],
-            ['Test labels', 'not used for any selection'],
-          ]} />
-        </div>
-      </section>
-
-      {/* Pipeline status */}
-      <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
-        <div style={card}>
-          <SectionTitle icon={<GitBranch size={16} color={TEMPORAL} />} sub="Components used to produce the results above.">
-            Current Model Pipeline
-          </SectionTitle>
-          <Pipeline stages={[
-            { name: 'NF-CICIDS2018-v3 Data', status: 'done' },
-            { name: 'Leakage-safe Preprocessing', status: 'done' },
-            { name: 'Session Split (train / val / test)', status: 'done' },
-            { name: 'Causal Host-history Features', status: 'done' },
-            { name: 'Next-5-flow and Next-10-second Targets', status: 'done' },
-            { name: 'Four-model Benchmark', status: 'done' },
-          ]} />
-        </div>
-        <div style={card}>
-          <SectionTitle icon={<Layers size={16} color="var(--color-warning)" />} sub="Future components. Not implemented yet; no results exist for them.">
-            Planned Research Pipeline
-          </SectionTitle>
-          <Pipeline stages={[
-            { name: 'Current Benchmark', status: 'current' },
-            { name: 'World Model', status: 'next' },
-            { name: 'GAT', status: 'planned' },
-            { name: 'Hybrid Model', status: 'planned' },
-            { name: 'SHAP / Explainability', status: 'planned' },
-          ]} />
-        </div>
-      </section>
+      <Caveats />
+      <MetricComparison />
+      <FullResults />
+      <ModelCards />
+      <Controls />
+      <PipelineStatus />
     </div>
   );
 }

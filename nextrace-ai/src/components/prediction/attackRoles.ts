@@ -1,72 +1,52 @@
-// NEXTRACE AI — Host roles for the current attack: who is attacking, who is being hit, who is next.
-// Derived from the grouped (significant) activities, the forecast and the observed connections.
+// NEXTRACE AI — Host roles for the current attack: who is attacking, who is being hit, who is next,
+// and who would follow. The derivation is pure and lives in lib/attackProgression.ts (tested); the
+// colours and symbols are the shared ones in lib/entitySymbols.ts.
 
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo } from 'react';
+import { ENTITY_SYMBOLS, symbolMix, symbolText, symbolTint } from '@/lib/entitySymbols';
+import { deriveAttackState, type AttackRoles, type RolesMemory } from '@/lib/attackProgression';
+import type { Tone } from '@/lib/riskTone';
 import type { ForecastResult } from '@/types/forecast';
 import type { LiveEdge, LiveNode, PacketEvent } from '@/types/live';
 import type { GroupedActivity } from '@/lib/activityGrouping';
 
-export interface AttackRoles {
-  suspicious: string | null;
-  victim: string | null;
-  next: string | null;
-}
+export { deriveAttackRoles, deriveAttackState, isIpv4, type AttackRoles, type RolesMemory } from '@/lib/attackProgression';
 
 export type HostRole = 'suspicious' | 'victim' | 'next';
 
-export const ROLE_STYLE: Record<HostRole, { label: string; color: string; bg: string; shadow: string }> = {
-  suspicious: { label: 'Suspicious', color: '#ef4444', bg: '#fee2e2', shadow: 'rgba(239,68,68,0.3)' },
-  victim:     { label: 'Victim',     color: '#f97316', bg: '#ffedd5', shadow: 'rgba(249,115,22,0.3)' },
-  next:       { label: 'Next',       color: '#eab308', bg: '#fef9c3', shadow: 'rgba(234,179,8,0.3)' },
+export interface RoleStyle { label: string; color: string; text: string; bg: string; shadow: string }
+
+const styleOf = (kind: 'suspicious' | 'victim' | 'next' | 'afterNext'): RoleStyle => {
+  const s = ENTITY_SYMBOLS[kind];
+  return { label: s.label, color: s.color, text: symbolText(s.color), bg: symbolTint(s.color), shadow: symbolMix(s.color, 30) };
 };
 
-export const isIpv4 = (s: string | null | undefined): s is string => !!s && /^\d{1,3}(\.\d{1,3}){3}$/.test(s);
+// Role identity, not a risk scale. `color` marks symbols, dots and borders; `text` keeps AA contrast on
+// `bg` in the light and the dark theme. Same colours as the entity graph (lib/entitySymbols.ts).
+export const ROLE_STYLE: Record<HostRole, RoleStyle> = {
+  suspicious: styleOf('suspicious'),
+  victim: styleOf('victim'),
+  next: styleOf('next'),
+};
 
-export function deriveAttackRoles(
-  forecast: ForecastResult | null,
-  significant: GroupedActivity[],
-  nodes: LiveNode[],
-  edges: LiveEdge[],
-  previousNext: string | null = null,
-): AttackRoles {
-  const latest = [...significant].sort((a, b) => b.lastSeen - a.lastSeen);
+/** The host the attack would reach after the next one (graph and stage card only). */
+export const AFTER_NEXT_STYLE: RoleStyle = styleOf('afterNext');
 
-  // Victim: the host the backend locked on as target (stable for the session),
-  // else the target of the latest activity.
-  let victim: string | null = isIpv4(forecast?.target) ? forecast!.target : null;
-  // Suspicious: the host attacking the victim — the source of the earliest activity against it,
-  // so it does not jump between attackers as new packets arrive.
-  const byFirst = [...significant].sort((a, b) => a.firstSeen - b.firstSeen);
-  const suspicious = (victim ? byFirst.find(a => a.targets.includes(victim!))?.sources.find(s => s !== victim) : null)
-    ?? latest[0]?.sources[0] ?? null;
-  if (!victim && suspicious) {
-    victim = latest.find(a => a.sources.includes(suspicious))?.targets.find(t => t !== suspicious) ?? null;
-  }
-  if (victim === suspicious) victim = null;
+/**
+ * Style of a role. The predicted next host is always yellow now, whatever the forecast's risk tone
+ * (the tone still colours the forecast figures elsewhere); `_forecast` is kept for existing callers.
+ */
+export function roleStyle(role: HostRole, _forecast?: Tone): RoleStyle {
+  return ROLE_STYLE[role];
+}
 
-  // Next: only when an attack stage is forecast — the victim's busiest peer not yet attacked.
-  let next: string | null = null;
-  if (forecast && !forecast.is_benign && victim) {
-    const attacked = new Set(significant.flatMap(a => [...a.sources, ...a.targets]));
-    const excluded = new Set([suspicious, victim]);
-    const peerTraffic = new Map<string, number>();
-    for (const e of edges) {
-      const peer = e.from === victim ? e.to : e.to === victim ? e.from : null;
-      if (!peer || excluded.has(peer)) continue;
-      peerTraffic.set(peer, (peerTraffic.get(peer) ?? 0) + (e.packetCount ?? 0));
-    }
-    // Keep the previous pick while it is still a valid candidate, so it does not flicker with traffic.
-    if (previousNext && peerTraffic.has(previousNext) && !attacked.has(previousNext)) {
-      return { suspicious, victim, next: previousNext };
-    }
-    const ranked = [...peerTraffic.entries()].sort((a, b) =>
-      Number(attacked.has(a[0])) - Number(attacked.has(b[0])) || b[1] - a[1]);
-    next = ranked[0]?.[0]
-      ?? nodes.find(n => n.type === 'server' && !excluded.has(n.ip) && !attacked.has(n.ip))?.ip
-      ?? null;
-  }
+// Kept across remounts of the page (navigating away and back), so a move-on of the roles is not lost.
+// A different incident (another base victim) or a new run (no activities) replaces it.
+let rolesMemory: RolesMemory | null = null;
 
-  return { suspicious, victim, next };
+/** What the Attack Prediction page last derived (read-only), so other views name the same roles after a move-on. */
+export function rememberedRolesMemory(): RolesMemory | null {
+  return rolesMemory;
 }
 
 export function useAttackRoles(
@@ -75,12 +55,13 @@ export function useAttackRoles(
   nodes: LiveNode[],
   edges: LiveEdge[],
 ): AttackRoles {
-  const prevNext = useRef<string | null>(null);
-  return useMemo(() => {
-    const roles = deriveAttackRoles(forecast, significant, nodes, edges, prevNext.current);
-    prevNext.current = roles.next;
-    return roles;
-  }, [forecast, significant, nodes, edges]);
+  const state = useMemo(
+    () => deriveAttackState(forecast, significant, nodes, edges, rolesMemory),
+    [forecast, significant, nodes, edges],
+  );
+  // Remembered once the render is committed, for the next derivation.
+  useEffect(() => { rolesMemory = state.memory; }, [state]);
+  return state.roles;
 }
 
 /** True when a raw packet is one of the packets that make up a grouped activity. When `others` is

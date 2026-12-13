@@ -3,22 +3,11 @@ import {
   Activity, Server, Database, Cloud, AlertTriangle, 
   CheckCircle, Clock, Cpu, HardDrive, RefreshCw
 } from 'lucide-react';
+import {
+  SERVICES as mockServices, EVENTS as mockEvents, RESOURCE_USAGE, JOBS, DEGRADED_BANNER,
+} from '@/data/adminSampleData';
 
-const mockServices = [
-  { name: 'Application Backend', status: 'Healthy', type: 'Server' },
-  { name: 'Forecasting Engine', status: 'Healthy', type: 'Server' },
-  { name: 'Forensic Engine', status: 'Degraded', type: 'Server' },
-  { name: 'PostgreSQL', status: 'Healthy', type: 'Database' },
-  { name: 'Redis', status: 'Healthy', type: 'Database' },
-  { name: 'Object/File Storage', status: 'Healthy', type: 'Cloud' },
-];
-
-const mockEvents = [
-  { time: '10 mins ago', message: 'Forensic Engine latency spike detected (>2000ms).', type: 'warning' },
-  { time: '1 hour ago', message: 'Database backup completed successfully.', type: 'info' },
-  { time: '2 hours ago', message: 'Telemetry data source (Switch-A) reconnected.', type: 'info' },
-  { time: '5 hours ago', message: 'Redis connection timed out briefly. Recovered automatically.', type: 'warning' },
-];
+const RESOURCE_ICONS = [<Cpu key="cpu" size={14} />, <HardDrive key="mem" size={14} />, <Database key="disk" size={14} />];
 
 export function SystemHealthPage() {
   const [lastUpdated, setLastUpdated] = useState(new Date().toLocaleTimeString());
@@ -68,8 +57,8 @@ export function SystemHealthPage() {
         <div style={{ background: 'var(--color-warning-light)', border: '1px solid var(--color-warning)', borderRadius: 12, padding: '16px 20px', display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
           <AlertTriangle size={24} color="var(--color-warning)" />
           <div>
-            <div style={{ fontSize: 15, fontWeight: 700, color: '#9a3412' }}>System Degraded</div>
-            <div style={{ fontSize: 13, color: '#9a3412', marginTop: 2 }}>Forensic Engine is experiencing high latency. Some historical analyses may be delayed.</div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: '#9a3412' }}>{DEGRADED_BANNER.title}</div>
+            <div style={{ fontSize: 13, color: '#9a3412', marginTop: 2 }}>{DEGRADED_BANNER.detail}</div>
           </div>
         </div>
 
@@ -80,11 +69,7 @@ export function SystemHealthPage() {
               <HardDrive size={16} /> Resource Utilization
             </h2>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              {[
-                { label: 'CPU Usage', val: 45, icon: <Cpu size={14} /> },
-                { label: 'Memory', val: 78, icon: <HardDrive size={14} /> },
-                { label: 'Storage', val: 32, icon: <Database size={14} /> }
-              ].map((res, i) => (
+              {RESOURCE_USAGE.map((r, i) => ({ ...r, icon: RESOURCE_ICONS[i] })).map((res, i) => (
                 <div key={i}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
                     <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{res.icon} {res.label}</span>
@@ -104,12 +89,12 @@ export function SystemHealthPage() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
               <div style={{ padding: 12, background: 'var(--bg-workspace)', borderRadius: 8, border: '1px solid var(--border-subtle)' }}>
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>Active Jobs</div>
-                <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--primary)', marginTop: 4 }}>3</div>
-                <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 4 }}>12 Completed today</div>
+                <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--primary)', marginTop: 4 }}>{JOBS.active}</div>
+                <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 4 }}>{JOBS.completedToday} Completed today</div>
               </div>
               <div style={{ padding: 12, background: 'var(--bg-workspace)', borderRadius: 8, border: '1px solid var(--border-subtle)' }}>
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>Telemetry Sources</div>
-                <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--color-safe)', marginTop: 4 }}>12/12</div>
+                <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--color-safe)', marginTop: 4 }}>{JOBS.telemetrySources}</div>
                 <div style={{ fontSize: 11, color: 'var(--color-safe)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}><CheckCircle size={10} /> All Connected</div>
               </div>
             </div>

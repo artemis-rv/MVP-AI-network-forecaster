@@ -15,7 +15,7 @@ interface KpiCardProps {
 const DOT: Record<string, string> = {
   critical: 'var(--sd-critical)',
   warning: 'var(--sd-high)',
-  live: 'var(--sd-low)',
+  live: 'var(--sd-ok)',
   primary: 'var(--sd-accent)',
 };
 

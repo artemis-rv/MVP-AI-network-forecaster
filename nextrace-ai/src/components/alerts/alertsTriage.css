@@ -13,21 +13,15 @@
   --at-text-primary: #0F172A;
   --at-text-secondary: #475569;
   --at-text-tertiary: #64748B;
-  --at-critical: #DC2626;
-  --at-critical-bg: #FEF2F2;
-  --at-high: #EA580C;
-  --at-high-bg: #FFF7ED;
-  --at-open: #D97706;
-  --at-open-bg: #FFFBEB;
-  --at-success: #16A34A;
+  /* Severity colours come from the shared risk tones (index.css). Alert status is not a risk level:
+     "open" is neutral and only "resolved" (healthy) is green. */
+  --at-critical: var(--risk-critical);
+  --at-critical-bg: var(--risk-critical-bg);
+  --at-high: var(--risk-high);
+  --at-high-bg: var(--risk-high-bg);
   --at-surface-hover: #F1F5F9;
-  --at-surface-selected: #E8EEF6;
+  --at-surface-selected: #EFF3F9;
   --at-insight-bg: #F1F5F9;
-  /* Text placed on a solid coloured pill. White only clears 4.5:1 on the critical red in light mode;
-     orange / amber / green take dark text (≈5–5.6:1) so every solid pill stays high-contrast. */
-  --at-on-solid: #FFFFFF;
-  --at-on-critical: #FFFFFF;
-  --at-on-warm: #0F172A;
   /* Separators inside the drawer (light: subtle border is visible on white). */
   --at-divider: var(--at-border-subtle);
   --at-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
@@ -49,19 +43,9 @@
   --at-text-primary: #F1F5F9;
   --at-text-secondary: #94A3B8;
   --at-text-tertiary: #64748B;
-  --at-critical: #F87171;
-  --at-critical-bg: #450A0A;
-  --at-high: #FB923C;
-  --at-high-bg: #431407;
-  --at-open: #FBBF24;
-  --at-open-bg: #422006;
-  --at-success: #4ADE80;
   --at-surface-hover: #1E293B;
   --at-surface-selected: #22304A;
   --at-insight-bg: #1E293B;
-  --at-on-solid: #0B1120;
-  --at-on-critical: #0B1120;
-  --at-on-warm: #0B1120;
   --at-shadow-card: none;
   --at-shadow-drawer: -8px 0 24px rgba(0, 0, 0, 0.45);
   --at-backdrop: rgba(2, 6, 23, 0.6);
@@ -117,7 +101,7 @@
 .at-kpi:hover { background: var(--at-surface-hover); transform: scale(1.015); }
 .at-kpi--critical { --kpi-accent: var(--at-critical); --kpi-tint: var(--at-critical-bg); }
 .at-kpi--high { --kpi-accent: var(--at-high); --kpi-tint: var(--at-high-bg); }
-.at-kpi--open { --kpi-accent: var(--at-open); --kpi-tint: var(--at-open-bg); }
+.at-kpi--open { --kpi-accent: var(--at-text-secondary); --kpi-tint: var(--at-surface-hover); }
 .at-kpi--active,
 .at-kpi--active:hover {
   background: var(--kpi-tint); border-color: var(--kpi-accent);
@@ -180,6 +164,8 @@
 .at-row { cursor: pointer; transition: background-color 100ms ease; }
 .at-row:hover { background: var(--at-surface-hover); }
 .at-row--selected, .at-row--selected:hover { background: var(--at-surface-selected); }
+/* The fill is kept light so severity-coloured figures stay readable; the two rules mark the selection. */
+.at-row--selected > td { box-shadow: inset 0 1px 0 var(--at-text-secondary), inset 0 -1px 0 var(--at-text-secondary); }
 .at-row--critical > td:first-child { box-shadow: inset 3px 0 0 var(--at-critical); }
 .at-row__title { font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--at-text-primary); max-width: 420px; }
 .at-row__id { font-size: 11.5px; font-family: var(--font-mono); color: var(--at-text-tertiary); margin-top: 2px; }
@@ -194,14 +180,14 @@
   font-size: 11.5px; font-weight: 550; line-height: 1; letter-spacing: 0.04em; text-transform: uppercase;
   padding: 4px 8px; border-radius: 4px; white-space: nowrap; border: 1px solid transparent;
 }
-.at-pill--critical { background: var(--at-critical); color: var(--at-on-critical); }
-.at-pill--high { background: var(--at-high); color: var(--at-on-warm); }
-.at-pill--medium { background: var(--at-open); color: var(--at-on-warm); }
-.at-pill--low { background: var(--at-success); color: var(--at-on-warm); }
-.at-pill--open { background: var(--at-open); color: var(--at-on-warm); }
+.at-pill--critical { background: var(--risk-critical); color: var(--risk-on); }
+.at-pill--high { background: var(--risk-high); color: var(--risk-on); }
+.at-pill--medium { background: var(--risk-medium); color: var(--risk-on); }
+.at-pill--low { background: var(--risk-low); color: var(--risk-on); }
+.at-pill--open { background: transparent; color: var(--at-text-primary); border-color: var(--at-text-secondary); }
 .at-pill--ack { background: var(--at-text-secondary); color: var(--at-bg-card); }
 .at-pill--progress { background: var(--at-text-primary); color: var(--at-bg-card); }
-.at-pill--resolved { background: var(--at-success); color: var(--at-on-warm); }
+.at-pill--resolved { background: var(--risk-ok); color: var(--risk-on); }
 .at-pill--next { background: transparent; color: var(--at-text-primary); border-color: var(--at-border-strong); }
 .at-pill--followup { background: transparent; color: var(--at-text-tertiary); border-color: var(--at-divider); }
 .at-pill--neutral { background: var(--at-insight-bg); color: var(--at-text-secondary); text-transform: none; letter-spacing: 0; }
@@ -260,8 +246,9 @@
 
 /* Primary IMMEDIATE action — the dominant block */
 .at-primary {
-  border: 1px solid var(--at-critical); border-left-width: 4px; border-radius: 8px;
-  background: var(--at-critical-bg); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
+  /* Set from the alert's severity (AlertDetails), so a LOW alert's first action is not framed in red. */
+  border: 1px solid var(--alert-tone); border-left-width: 4px; border-radius: 8px;
+  background: var(--alert-tint); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
 }
 .at-primary__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .at-primary__kicker { font-size: 12.5px; font-weight: 550; color: var(--at-text-secondary); }

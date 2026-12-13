@@ -8,6 +8,7 @@
 
 import { X, Search } from 'lucide-react';
 import type { EntityRelationship } from '@/types/historical';
+import { usePublishFocus } from '@/store/assistantFocusStore';
 import {
   type GroupedActivity, isActivityActive,
   formatActivityBytes, formatActivityDuration,
@@ -31,6 +32,7 @@ export function ActivityInspector({
   onClose: () => void;
 }) {
   const a = activity;
+  usePublishFocus('activityId', a.id);
   const sev = SEVERITY_STYLE[a.severity];
   const hosts = [...a.sources, ...a.targets.filter(t => !a.sources.includes(t))];
   const pairs = (relationships ?? []).filter(r => a.sources.includes(r.src_ip) && (a.targets.includes(r.dst_ip) || a.targets.includes('multiple_targets')));
@@ -55,9 +57,9 @@ export function ActivityInspector({
             <h2 style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)', marginBottom: 6 }}>{a.label}</h2>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 11 }}>
               <SeverityPill severity={a.severity} />
-              <span style={{ fontWeight: 700, color: 'var(--text-secondary)' }}>{a.confidence}% confidence</span>
+              <span style={{ fontWeight: 700, color: sev.color }}>{a.confidence}% confidence</span>
               <span style={{ color: 'var(--text-muted)' }}>· {a.stage}</span>
-              {live && <span style={{ fontWeight: 700, color: isActivityActive(a) ? 'var(--color-live)' : 'var(--text-muted)' }}>· {isActivityActive(a) ? 'ongoing' : 'ended'}</span>}
+              {live && <span style={{ fontWeight: 700, color: isActivityActive(a) ? 'var(--text-primary)' : 'var(--text-muted)' }}>· {isActivityActive(a) ? 'ongoing' : 'ended'}</span>}
             </div>
           </div>
           <button onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', alignSelf: 'flex-start' }}>
@@ -68,7 +70,7 @@ export function ActivityInspector({
         <div style={{ flex: 1, overflowY: 'auto', padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 18 }}>
           {/* Why flagged */}
           <Block title="Why it was flagged">
-            <div style={{ padding: '10px 12px', borderLeft: `3px solid ${sev.color}`, background: `${sev.color}0d`, borderRadius: '0 8px 8px 0', fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.5 }}>
+            <div style={{ padding: '10px 12px', borderLeft: `3px solid ${sev.color}`, background: `color-mix(in srgb, ${sev.color} 5%, transparent)`, borderRadius: '0 8px 8px 0', fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.5 }}>
               {a.reason}
             </div>
             {a.detectorReasons.length > 1 && (

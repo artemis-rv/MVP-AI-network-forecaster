@@ -149,7 +149,12 @@ interface LiveStore {
   setWindowSeconds: (w: WindowSecs) => void;
   setMode: (m: DemoMode) => void;
   updateEntities: (event: PacketEvent) => void;
-  beginRun: () => void;
+  /** New run: clears the run's data. `startedAt` is the server's run start (ms) when known. */
+  beginRun: (startedAt?: number) => void;
+  /** Follow the server's run identity (start time) without clearing anything. */
+  adoptRun: (startedAt: number) => void;
+  /** Reset: clears the run's data and its identity; the next Start begins a new run. */
+  endRun: () => void;
   attachAlert: (activityId: string, alertId: string) => void;
 }
 
@@ -207,10 +212,20 @@ export const useLiveStore = create<LiveStore>()(
         get().addEventsBatched([event]);
       },
 
-      beginRun: () => {
+      beginRun: (startedAt) => {
         get().clearEvents();
-        const now = new Date();
-        set({ runId: runIdFor(now), runStartedAt: now.getTime() });
+        const at = new Date(startedAt ?? Date.now());
+        set({ runId: runIdFor(at), runStartedAt: at.getTime() });
+      },
+
+      adoptRun: (startedAt) => {
+        const at = new Date(startedAt);
+        set({ runId: runIdFor(at), runStartedAt: at.getTime() });
+      },
+
+      endRun: () => {
+        get().clearEvents();
+        set({ runId: null, runStartedAt: null });
       },
 
       attachAlert: (activityId, alertId) => {

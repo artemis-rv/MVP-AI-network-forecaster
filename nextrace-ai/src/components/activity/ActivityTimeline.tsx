@@ -10,6 +10,7 @@ import type { GroupedActivity } from '@/lib/activityGrouping';
 import { explainActivity, affectedAssetsOf, recommendedActionsFor } from '@/lib/socPlaybook';
 import { SeverityPill } from '@/components/activity/ActivityList';
 import { SEVERITY_STYLE } from '@/components/activity/severity';
+import { scoreTone, toneColor } from '@/lib/riskTone';
 
 interface Entry {
   key: string;
@@ -36,12 +37,14 @@ export function ActivityTimeline({
   /** Page that owns the activity, when it lives on another page (navigates there with ?focus=). */
   linkFor?: (a: GroupedActivity) => string;
   filterIp?: string;
-  predicted?: { stage: string; target?: string } | null;
+  /** Forecast next step. `confidence` is 0-1 and sets its risk tone. */
+  predicted?: { stage: string; target?: string; confidence: number } | null;
   maxHeight?: number;
   emptyText?: string;
 }) {
   const navigate = useNavigate();
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const nextColor = toneColor(scoreTone(predicted ? predicted.confidence * 100 : null));
   const entries = useMemo<Entry[]>(() => activities
     .filter(a => !filterIp || a.sources.includes(filterIp) || a.targets.includes(filterIp))
     .flatMap(a => a.milestones.map((m, i) => ({ key: `${a.id}-${i}`, ts: m.ts, kind: m.kind, text: m.text, activity: a })))
@@ -102,7 +105,7 @@ export function ActivityTimeline({
                 <div style={{ paddingBottom: 10, flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 2 }}>
                     <span style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{clock(e.ts)}</span>
-                    <span style={{ fontSize: 8, fontWeight: 800, padding: '1px 5px', borderRadius: 999, background: `${color}18`, color, letterSpacing: '0.4px' }}>
+                    <span style={{ fontSize: 8, fontWeight: 800, padding: '1px 5px', borderRadius: 999, background: `color-mix(in srgb, ${color} 4%, transparent)`, color, letterSpacing: '0.4px' }}>
                       {KIND_LABEL[e.kind] ?? e.kind.toUpperCase()}
                     </span>
                     <SeverityPill severity={e.activity.severity} />
@@ -126,14 +129,14 @@ export function ActivityTimeline({
           {predicted && (
             <div style={{ display: 'flex', gap: 10, padding: '2px 4px' }}>
               <div style={{ paddingTop: 4, flexShrink: 0 }}>
-                <div style={{ width: 10, height: 10, borderRadius: '50%', border: '2px solid var(--color-warning)', animation: 'pulse-dot 1.5s infinite' }} />
+                <div style={{ width: 10, height: 10, borderRadius: '50%', border: `2px solid ${nextColor}`, animation: 'pulse-dot 1.5s infinite' }} />
               </div>
               <div style={{ paddingBottom: 6 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
                   <span style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>Next</span>
-                  <span style={{ fontSize: 8, fontWeight: 800, padding: '1px 5px', borderRadius: 999, background: 'var(--color-warning-light)', color: 'var(--color-warning)' }}>PREDICTED</span>
+                  <span style={{ fontSize: 8, fontWeight: 800, padding: '1px 5px', borderRadius: 999, background: `color-mix(in srgb, ${nextColor} 4%, transparent)`, color: nextColor }}>PREDICTED</span>
                 </div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-warning)' }}>
+                <div style={{ fontSize: 12, fontWeight: 600, color: nextColor }}>
                   Potential next stage: {predicted.stage}{predicted.target ? ` → ${predicted.target}` : ''}
                 </div>
               </div>

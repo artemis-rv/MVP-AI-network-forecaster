@@ -14,15 +14,13 @@
   --lm-border-strong: #E2E8F0;
   --lm-text-primary: #0F172A;
   --lm-text-secondary: #475569;
-  --lm-critical: #DC2626;
-  --lm-high: #EA580C;
-  --lm-medium: #D97706;
-  --lm-low: #16A34A;
+  /* Severity colours come from the shared risk tones (index.css); --lm-ok is "healthy". */
+  --lm-critical: var(--risk-critical);
+  --lm-high: var(--risk-high);
+  --lm-medium: var(--risk-medium);
+  --lm-ok: var(--risk-ok);
   --lm-accent: #1E40AF;
   --lm-on-accent: #FFFFFF;
-  --lm-on-critical: #FFFFFF;
-  /* White on #EA580C is under 4.5:1, so the solid High badge takes dark text. */
-  --lm-on-high: #0F172A;
 
   container-type: inline-size;
   gap: 10px;
@@ -41,14 +39,8 @@
   --lm-border-strong: #334155;
   --lm-text-primary: #F1F5F9;
   --lm-text-secondary: #94A3B8;
-  --lm-critical: #F87171;
-  --lm-high: #FB923C;
-  --lm-medium: #FBBF24;
-  --lm-low: #4ADE80;
   --lm-accent: #3B82F6;
   --lm-on-accent: #020617;
-  --lm-on-critical: #020617;
-  --lm-on-high: #020617;
 }
 
 /* The app layout owns the page background. */
@@ -76,7 +68,7 @@
 }
 .lm-status__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--lm-text-secondary); }
 .lm-status--live { color: var(--lm-text-primary); }
-.lm-status--live .lm-status__dot { background: var(--lm-low); }
+.lm-status--live .lm-status__dot { background: var(--lm-ok); }
 .lm-status--reconnecting { color: var(--lm-text-primary); }
 .lm-status--reconnecting .lm-status__dot { background: var(--lm-medium); }
 
@@ -199,14 +191,19 @@
   display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
   font-size: 11.5px; font-weight: 550; line-height: 1.4; padding: 3px 8px; border-radius: 4px; border: 1px solid transparent;
 }
-.lm-badge--critical { background: var(--lm-critical); color: var(--lm-on-critical); }
-.lm-badge--high { background: var(--lm-high); color: var(--lm-on-high); }
+.lm-badge--critical { background: var(--lm-critical); color: var(--risk-on); }
+.lm-badge--high { background: var(--lm-high); color: var(--risk-on); }
 .lm-badge--medium, .lm-badge--low { border-color: var(--lm-border-strong); color: var(--lm-text-primary); }
 .lm-badge--medium::before, .lm-badge--low::before { content: ''; width: 8px; height: 8px; border-radius: 2px; }
 .lm-badge--medium::before { background: var(--lm-medium); }
-.lm-badge--low::before { background: var(--lm-low); }
+.lm-badge--low::before { background: var(--risk-low); }
 
 .lm-confidence { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* A confidence figure takes its activity's severity colour: a confident LOW event is not red. */
+.lm-confidence--critical { color: var(--risk-critical); }
+.lm-confidence--high { color: var(--risk-high); }
+.lm-confidence--medium { color: var(--risk-medium); }
+.lm-confidence--low { color: var(--risk-low); }
 
 .lm-ellipsis { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lm-name {

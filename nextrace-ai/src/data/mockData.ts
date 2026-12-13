@@ -132,30 +132,6 @@ export const networkEdges = [
   { from: 'n3', to: 'n4', label: 'Query' },
 ];
 
-// ─── Demo AI Chat ─────────────────────────────────────────────
-export const demoQuestions = [
-  {
-    id: 'q1',
-    question: 'Why was lateral movement predicted?',
-    answer: `[DEMO RESPONSE] Based on observed behavior patterns, host 10.0.0.5 has completed a port scan phase and successfully authenticated to 192.168.1.25. The temporal model detected a 68% probability of lateral movement based on: (1) repeated failed logins followed by success, (2) unusual SMB traffic patterns, and (3) historical ATT&CK stage progressions matching T1021.`,
-  },
-  {
-    id: 'q2',
-    question: 'What is this IP doing?',
-    answer: `[DEMO RESPONSE] IP 10.0.0.5 has been observed performing the following actions in the last 30 seconds: • Port scan on 192.168.1.0/24 (T1046) • 47 failed SSH login attempts against 192.168.1.25 (T1110.001) • 1 successful authentication event • Initiated 3 new internal connections. Risk level: HIGH.`,
-  },
-  {
-    id: 'q3',
-    question: 'Show attack path for this entity?',
-    answer: `[DEMO RESPONSE] Reconstructed attack path for 10.0.0.5:\n\n• Reconnaissance (T1046) → Port scan\n• Initial Access (T1110) → Brute force SSH\n• Lateral Movement (T1021) → Active now\n• Data Exfiltration (T1048) → Predicted next`,
-  },
-  {
-    id: 'q4',
-    question: 'What evidence supports this alert?',
-    answer: `[DEMO RESPONSE] Evidence supporting "Multiple failed logins" alert: • 47 SSH authentication failures in 90s window • Source IP 10.0.0.5 not in known-good baseline • Destination 192.168.1.25 is a critical server • Failed attempts followed dictionary pattern • Eventual success at 10:44:12 matches T1110.001 (Brute Force: Password Guessing). Confidence: HIGH.`,
-  },
-];
-
 // ─── Latest Reports ───────────────────────────────────────────
 export const latestReports = [
   {

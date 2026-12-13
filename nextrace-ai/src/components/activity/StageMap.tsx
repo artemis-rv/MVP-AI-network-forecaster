@@ -28,7 +28,7 @@ export function StageMap({ items, onSelectActivity, compact }: {
       {items.map((m, i) => {
         const observed = m.status === 'observed';
         const predicted = m.status === 'predicted';
-        const color = observed && m.severity ? SEVERITY_STYLE[m.severity].color : predicted ? 'var(--color-warning)' : 'var(--text-muted)';
+        const color = observed && m.severity ? SEVERITY_STYLE[m.severity].color : predicted ? 'var(--text-secondary)' : 'var(--text-muted)';
         return (
           <div
             key={m.stage}

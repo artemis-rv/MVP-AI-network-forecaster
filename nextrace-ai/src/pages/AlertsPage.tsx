@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAlertStore } from '@/store/alertStore';
-import { useLiveStore } from '@/store/liveStore';
 import { useAppStore } from '@/store/appStore';
 import { ShieldAlert, AlertCircle, AlertTriangle, List, Search as SearchIcon, RefreshCw } from 'lucide-react';
 import { AlertTable } from '@/components/alerts/AlertTable';
@@ -15,7 +14,6 @@ export function AlertsPage() {
   } = useAlertStore();
 
   const { addToast } = useAppStore();
-  const { session } = useLiveStore();
 
   const [searchParams] = useSearchParams();
 
@@ -45,7 +43,7 @@ export function AlertsPage() {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <h1 className="at-title">Alerts</h1>
-            {(!session || !session.running) && (
+            {alerts.some(a => a.simulation) && (
               <span className="at-demo-pill">DEMO ALERT DATA</span>
             )}
           </div>

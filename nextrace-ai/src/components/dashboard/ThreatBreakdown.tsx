@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { RingChart } from './RingChart';
 import type { GroupedActivity } from '@/lib/activityGrouping';
 import type { AlertStats, AlertSeverity } from '@/types/alert';
+import { severityTone, toneColor } from '@/lib/riskTone';
 
 export interface TacticCount {
   stage: string;            // MITRE tactic (or kill-chain stage) name
@@ -32,10 +33,10 @@ export function tacticBreakdown(activities: GroupedActivity[]): TacticCount[] {
 }
 
 const SEVERITIES: { key: AlertSeverity; label: string; color: string; stat: keyof AlertStats }[] = [
-  { key: 'CRITICAL', label: 'Critical', color: 'var(--sd-critical)', stat: 'critical' },
-  { key: 'HIGH',     label: 'High',     color: 'var(--sd-high)',     stat: 'high' },
-  { key: 'MEDIUM',   label: 'Medium',   color: 'var(--sd-medium)',   stat: 'medium' },
-  { key: 'LOW',      label: 'Low',      color: 'var(--sd-low)',      stat: 'low' },
+  { key: 'CRITICAL', label: 'Critical', color: toneColor('critical'), stat: 'critical' },
+  { key: 'HIGH',     label: 'High',     color: toneColor('high'),     stat: 'high' },
+  { key: 'MEDIUM',   label: 'Medium',   color: toneColor('medium'),   stat: 'medium' },
+  { key: 'LOW',      label: 'Low',      color: toneColor('low'),      stat: 'low' },
 ];
 
 const titleCase = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
@@ -131,7 +132,7 @@ export function AttackCategories({ tactics, activities, onTacticClick }: Categor
                   <span className="sd-tactic-row">
                     <span>{t.stage}</span>
                     <span className="sd-badge">
-                      <span className="sd-dot" style={{ '--dot': `var(--sd-${t.severity.toLowerCase()})` } as React.CSSProperties} />
+                      <span className="sd-dot" style={{ '--dot': toneColor(severityTone(t.severity)) } as React.CSSProperties} />
                       {titleCase(t.severity)}
                     </span>
                   </span>

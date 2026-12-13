@@ -1,19 +1,34 @@
 import { useState, useRef, useEffect } from 'react';
-import { demoQuestions } from '@/data/mockData';
+import { useLocation } from 'react-router-dom';
 import { Send, Bot, User, MessageCircle, X } from 'lucide-react';
-import { useLiveStore } from '@/store/liveStore';
-import { useForecastStore } from '@/store/forecastStore';
-import { useInvestigationStore } from '@/store/investigationStore';
-import { apiService, type AssistantStatus } from '@/services/api';
-import { buildAssistantFacts } from '@/lib/assistantContext';
+import { apiService, type AssistantArea, type AssistantStatus } from '@/services/api';
+import { buildAssistantFacts, chipsFor, offlineSummary, pageOf } from '@/lib/assistantContext';
 import { useAppStore } from '@/store/appStore';
-import { significantActivities } from '@/lib/activityGrouping';
-import { deriveAttackRoles } from '@/components/prediction/attackRoles';
+import { useAlertStore } from '@/store/alertStore';
+import { useAssistantFocus } from '@/store/assistantFocusStore';
 
 interface Message {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  /** Data area and page of the turn, so the server can keep live and forensic history apart. */
+  area?: AssistantArea;
+  page?: string;
+  /** Written by this panel (intro, errors), not part of the conversation with the model. */
+  local?: boolean;
+  /** Written by the server itself (from app data, fixed help or a role refusal), not by the model. */
+  computed?: boolean;
+}
+
+/** Model status as last seen; 'unreachable' when the status request itself failed. */
+type ModelStatus = AssistantStatus | 'unreachable' | null;
+
+/** Why there is no model answer, in words. */
+function failureText(error: Error, status: AssistantStatus | null): string {
+  if (/→ 429/.test(error.message)) return 'The model is busy, or too many questions were asked in the last minute. Wait a moment and ask again.';
+  if (/→ 503/.test(error.message)) return `The local model is not available${status?.reason ? ` (${status.reason})` : ''}.`;
+  if (/→ \d{3}/.test(error.message)) return 'The server could not process this question, so there is no model answer.';
+  return 'The NEXTRACE backend cannot be reached, so the local model is not available.';
 }
 
 export function InvestigationAssistant() {
@@ -22,144 +37,75 @@ export function InvestigationAssistant() {
     {
       id: 'intro',
       role: 'assistant',
-      text: "Hello! I'm the NEXTRACE AI Investigation Assistant. I can help you analyze alerts, investigate entities, and understand predicted attack paths. Select a quick question or type your own below.\n\nAnswers come from a local model when one is running, otherwise from built-in rules.",
+      local: true,
+      text: "Hello there! How can I help you?",
     },
   ]);
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const [llm, setLlm] = useState<AssistantStatus | null>(null);
+  const [llm, setLlm] = useState<ModelStatus>(null);
+  const status = typeof llm === 'object' ? llm : null;
+  const location = useLocation();
+  const nextId = useRef(0);
+  const role = useAppStore(s => (s.userRole === 'admin' ? 'admin' : 'soc'));
+  // Re-render when the open item changes, so the quick questions follow it.
+  useAssistantFocus();
+  const drawerOpen = useAlertStore(s => s.alerts.some(a => a.id === s.selectedAlertId)) && pageOf(location.pathname) === 'Alerts';
+  const chips = isOpen ? chipsFor(role, location) : [];
+  // Above the alert drawer and its backdrop (z-index 1101), and beside the 440px drawer while it is open, so an
+  // alert can be asked about; a click on the chat never reaches the backdrop.
+  const right = drawerOpen ? 'max(24px, min(464px, calc(100vw - 404px)))' : 24;
 
-  // Check for the local model each time the panel opens (Ollama may have been started meanwhile).
+  // The status only drives the badge; questions are always sent and the server says if it cannot answer.
   useEffect(() => {
     if (!isOpen) return;
-    apiService.assistantStatus().then(setLlm).catch(() => setLlm(null));
+    apiService.assistantStatus().then(setLlm).catch(() => setLlm('unreachable'));
   }, [isOpen]);
 
   const scrollToBottom = () => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
 
   useEffect(() => { scrollToBottom(); }, [messages, isTyping]);
 
-  const handleQuestion = (question: string, answer: string) => {
-    const userMsg: Message = { id: Date.now().toString(), role: 'user', text: question };
-    setMessages((prev) => [...prev, userMsg]);
+  const ask = async (raw: string) => {
+    const question = raw.trim().slice(0, 600);
+    if (!question || isTyping) return;   // one question at a time
+    const page = pageOf(location.pathname);
+    const history = messages.filter(m => !m.local).slice(-6)
+      .map(m => ({ role: m.role, text: m.text.slice(0, 3000), area: m.area ?? null, page: m.page ?? null }));
+    const askedId = `q${++nextId.current}`;
+    setMessages(prev => [...prev, { id: askedId, role: 'user', text: question, page }]);
     setIsTyping(true);
 
-    // Simulate typing delay
-    setTimeout(() => {
+    let facts: Awaited<ReturnType<typeof buildAssistantFacts>> | null = null;
+    try {
+      facts = await buildAssistantFacts(question, location, history);
+      const { answer, area, model } = await apiService.assistantChat({ question, history, facts });
+      setMessages(prev => [
+        ...prev.map(m => (m.id === askedId ? { ...m, area } : m)),
+        { id: `a${++nextId.current}`, role: 'assistant', text: answer, area, page, computed: model === 'computed' || model === 'role-policy' },
+      ]);
+    } catch (e) {
+      const seen = await apiService.assistantStatus().catch(() => null);
+      setLlm(seen ?? 'unreachable');
+      const busy = /→ 429/.test((e as Error).message);
+      const summary = !busy && facts ? `\n\nFrom this page's own data:\n${offlineSummary(facts)}` : '';
+      setMessages(prev => [
+        ...prev.map(m => (m.id === askedId ? { ...m, local: true } : m)),
+        {
+          id: `a${++nextId.current}`, role: 'assistant', local: true,
+          text: facts ? failureText(e as Error, seen) + summary : 'The data of this page could not be read, so the question was not sent.',
+        },
+      ]);
+    } finally {
       setIsTyping(false);
-      const aiMsg: Message = { id: (Date.now() + 1).toString(), role: 'assistant', text: answer };
-      setMessages((prev) => [...prev, aiMsg]);
-    }, 1000);
+    }
   };
 
   const handleSend = () => {
-    if (!inputValue.trim() || isTyping) return;   // one question at a time
-    
-    let answer = '';
-    const qLower = inputValue.toLowerCase();
-    
-    const { currentTemporal, displayEvents, session, liveNodes, liveEdges } = useLiveStore.getState();
-    const { currentForecast } = useForecastStore.getState();
-    const { findings } = useInvestigationStore.getState();
-    
-    // Simple regex for IP extraction
-    const ipMatch = inputValue.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/);
-    const portMatch = inputValue.match(/\b(?:port\s)?(\d{1,5})\b/i);
-    const queriedIp = ipMatch ? ipMatch[0] : null;
-    const queriedPort = portMatch ? portMatch[1] : null;
-
-    const isAdmin = useAppStore.getState().userRole === 'admin';
-    const liveActs = significantActivities(useLiveStore.getState().activities);
-    const roles = liveActs.length
-      ? deriveAttackRoles(currentForecast && !currentForecast.is_benign ? currentForecast : null, liveActs, liveNodes, liveEdges)
-      : null;
-
-    if (isAdmin && !/report|benchmark|model|user|system|health/.test(qLower)) {
-      answer = 'Your administrator role can see the Dashboard, Reports, Model Benchmark, User Management and System Health. Live traffic, alerts and PCAP analysis are available to SOC analysts.';
-    } else if (/\b(next|target|victim|attacker|who is attack)/.test(qLower) && !queriedIp) {
-      if (currentForecast && !currentForecast.is_benign && roles) {
-        const tgt = currentForecast.target && /^(\d{1,3}\.){3}\d{1,3}$/.test(currentForecast.target) ? currentForecast.target : roles.victim;
-        answer = `Live: predicted next stage is ${currentForecast.predicted_next_stage} (${(currentForecast.confidence * 100).toFixed(0)}% confidence), likely target ${tgt ?? 'not determined yet'}.`
-          + `\nAttack path: attacker ${roles.suspicious ?? 'unknown'} -> victim ${roles.victim ?? 'unknown'} -> predicted next host ${roles.next ?? 'none predicted yet'}.`
-          + `\nSee the stage card and entity graph on Attack Prediction.`;
-      } else {
-        answer = 'No attack is forecast right now, so there is no predicted next target. Start the Suspicious Demo on Live Monitoring to see one.';
-      }
-    } else if (queriedIp) {
-       const node = liveNodes.find(n => n.ip === queriedIp);
-       const nodeEvents = displayEvents.filter(e => e.src_ip === queriedIp || e.dst_ip === queriedIp);
-       const edges = liveEdges.filter(e => e.from === node?.id || e.to === node?.id);
-       
-       if (node) {
-         answer = `Entity ${queriedIp} is categorized as a ${node.type?.toUpperCase() || 'UNKNOWN'}. It currently has ${edges.length} active relationships. We have observed ${nodeEvents.length} recent events involving this IP.`;
-         const suspEvents = nodeEvents.filter(e => e.classification === 'suspicious');
-         if (suspEvents.length > 0) {
-           answer += `\n\nAlert: This IP is involved in ${suspEvents.length} suspicious events!`;
-         }
-       } else {
-         answer = `I don't have detailed node information for ${queriedIp}, but there are ${nodeEvents.length} packets involving it in the recent event log.`;
-       }
-    } else if (queriedPort) {
-       const portEvents = displayEvents.filter(e => String(e.src_port) === queriedPort || String(e.dst_port) === queriedPort);
-       answer = `I found ${portEvents.length} recent network events involving port ${queriedPort}.`;
-       if (portEvents.length > 0) {
-         const protos = Array.from(new Set(portEvents.map(e => e.protocol))).join(', ');
-         answer += ` The protocols used on this port include: ${protos}.`;
-       }
-    } else if (qLower.includes('finding') || qLower.includes('evidence')) {
-       if (findings && findings.length > 0) {
-         answer = `I have ${findings.length} findings available for the current investigation:\n\n` +
-                  findings.map((f, i) => `${i + 1}. [Confidence: ${f.confidence}] ${f.summary}`).join('\n\n');
-       } else {
-         answer = `There are no specific findings generated for the current investigation yet. Select a host on the Attack Prediction page and click "Findings" first.`;
-       }
-    } else if (qLower.includes('pcap')) {
-       answer = `Based on the ingested PCAP data and our live analysis, we observed a total of ${displayEvents.length} network packets. You can drill down into specific IPs or ask about suspicious traffic to investigate further.`;
-    } else if (!session?.running && displayEvents.length === 0) {
-      answer = 'Please start a live session or upload a PCAP first to analyze the traffic data.';
-    } else if (qLower.includes('traffic') || qLower.includes('packet') || qLower.includes('connection')) {
-      if (currentTemporal) {
-        answer = `Currently observing ${currentTemporal.packet_count} packets (${(currentTemporal.byte_count / 1024).toFixed(1)} KB) across ${currentTemporal.flow_count} active flows. Connection rate is ${currentTemporal.connection_rate.toFixed(1)} pkt/s. Suspicious ratio is ${(currentTemporal.suspicious_ratio * 100).toFixed(1)}%.`;
-      } else {
-        answer = `I see ${displayEvents.length} recent events in the traffic log. Start the Live Demo to see aggregated temporal stats!`;
-      }
-    } else if (qLower.includes('suspicious') || qLower.includes('alert') || qLower.includes('attack')) {
-      const suspCount = currentTemporal?.suspicious_count ?? displayEvents.filter(e => e.classification === 'suspicious').length;
-      answer = `There are currently ${suspCount} suspicious events in the analyzed data.`;
-      if (currentForecast && !currentForecast.is_benign) {
-         answer += `\n\nForecast indicates an active attack progression at stage: ${currentForecast.current_stage}. Predicted next stage is ${currentForecast.predicted_next_stage} (Confidence: ${(currentForecast.confidence * 100).toFixed(0)}%).`;
-      } else if (currentForecast) {
-         answer += `\n\nThe forecast model currently considers the overall traffic state to be benign.`;
-      }
-    } else if (qLower.includes('entity') || qLower.includes('host') || qLower.includes('doing')) {
-       answer = `I am monitoring ${liveNodes.length} active network entities.`;
-       const susp = displayEvents.find(e => e.classification === 'suspicious');
-       if (susp) {
-         answer += `\nFor instance, ${susp.src_ip} has recently exhibited suspicious behavior toward ${susp.dst_ip}.`;
-       }
-    } else {
-       const q = demoQuestions.find(dq => dq.question.toLowerCase().includes(qLower.split(' ')[0]));
-       answer = q?.answer ?? `I am dynamically analyzing the live traffic stream and any uploaded PCAPs. I can answer questions about specific IPs, ports, "traffic" volume, "suspicious" findings, or "evidence". Try asking something specific!`;
-    }
-
-    const question = inputValue.trim();
+    if (!inputValue.trim() || isTyping) return;
     setInputValue('');
-    if (!llm?.enabled) { handleQuestion(question, answer); return; }
-
-    // Local model first; the rule-based answer above is the fallback.
-    const history = messages.filter(m => m.id !== 'intro').slice(-6).map(m => ({ role: m.role, text: m.text }));
-    setMessages(prev => [...prev, { id: Date.now().toString(), role: 'user', text: question }]);
-    setIsTyping(true);
-    apiService.assistantChat({ question: question.slice(0, 600), history, facts: buildAssistantFacts(question) })
-      .then(r => r.answer)
-      .catch((e: Error) => /→ 429/.test(e.message)
-        ? 'Too many questions in the last minute — wait a moment and ask again.'
-        : answer)
-      .then(text => {
-        setIsTyping(false);
-        setMessages(prev => [...prev, { id: (Date.now() + 1).toString(), role: 'assistant', text }]);
-      });
+    void ask(inputValue);
   };
 
   return (
@@ -171,7 +117,7 @@ export function InvestigationAssistant() {
           style={{
             position: 'fixed',
             bottom: 24,
-            right: 24,
+            right,
             width: 56,
             height: 56,
             borderRadius: '50%',
@@ -183,7 +129,7 @@ export function InvestigationAssistant() {
             alignItems: 'center',
             justifyContent: 'center',
             cursor: 'pointer',
-            zIndex: 1000,
+            zIndex: 1150,
             transition: 'transform 0.2s',
           }}
           onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.05)')}
@@ -198,7 +144,7 @@ export function InvestigationAssistant() {
         style={{
           position: 'fixed',
           bottom: 24,
-          right: 24,
+          right,
           width: 380,
           background: 'var(--bg-card)',
           borderRadius: 'var(--radius-lg)',
@@ -208,7 +154,7 @@ export function InvestigationAssistant() {
           display: isOpen ? 'flex' : 'none',
           flexDirection: 'column',
           height: 500,
-          zIndex: 1000,
+          zIndex: 1150,
           animation: 'slideInRight 0.3s ease',
         }}
       >
@@ -254,9 +200,10 @@ export function InvestigationAssistant() {
               borderRadius: 999,
               padding: '2px 8px',
             }}
-            title={llm?.enabled ? `Answers from the local model ${llm.model} (Ollama)` : llm?.reason ?? 'Rule-based answers'}
+            title={status?.enabled ? `Answers from the local model ${status.model} (Ollama)`
+              : llm === 'unreachable' ? 'The NEXTRACE backend cannot be reached' : status?.reason ?? 'Model status not known yet'}
           >
-            {llm?.enabled ? 'LOCAL AI' : 'DEMO'}
+            {llm === null ? 'CHECKING' : status?.enabled ? 'LOCAL AI' : 'MODEL OFF'}
           </span>
           <button
             onClick={() => setIsOpen(false)}
@@ -326,6 +273,9 @@ export function InvestigationAssistant() {
               }}
             >
               {msg.text}
+              {msg.computed && (
+                <div style={{ marginTop: 6, fontSize: 10, color: 'var(--text-muted)' }}>Built-in answer, not written by the model</div>
+              )}
             </div>
           </div>
         ))}
@@ -384,10 +334,11 @@ export function InvestigationAssistant() {
           flexShrink: 0,
         }}
       >
-        {demoQuestions.map((q) => (
+        {chips.map((q) => (
           <button
-            key={q.id}
-            onClick={() => handleQuestion(q.question, q.answer)}
+            key={q}
+            onClick={() => void ask(q)}
+            disabled={isTyping}
             style={{
               fontSize: 10,
               fontWeight: 600,
@@ -402,7 +353,7 @@ export function InvestigationAssistant() {
             onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--primary)'; e.currentTarget.style.color = 'white'; }}
             onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--primary-light)'; e.currentTarget.style.color = 'var(--primary)'; }}
           >
-            {q.question}
+            {q}
           </button>
         ))}
       </div>

@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { FileText, Radio, AlertTriangle, CheckCircle2, TrendingUp, Target, Network } from 'lucide-react';
+import { FileText, Radio, AlertTriangle, CheckCircle2, TrendingUp, Target } from 'lucide-react';
 import { useForecastStore } from '@/store/forecastStore';
 import { useLiveStore } from '@/store/liveStore';
 import { useAlertStore } from '@/store/alertStore';
@@ -20,11 +20,14 @@ import { significantActivities, type GroupedActivity } from '@/lib/activityGroup
 import { buildLiveSessionReport, buildInvestigationReport } from '@/lib/reportBuilder';
 import { ActivityInspector } from '@/components/activity/ActivityInspector';
 import { LiveEntityGraph } from '@/components/investigation/LiveEntityGraph';
+import { predictedNextHost, predictionNotice } from '@/components/investigation/entity-graph/decision';
 import { TimelinePanel } from '@/components/investigation/TimelinePanel';
 import { StageSummaryCard } from '@/components/prediction/StageSummaryCard';
 import { EntityPanel } from '@/components/prediction/EntityPanel';
 import { PacketStreamPanel } from '@/components/prediction/PacketStreamPanel';
 import { useAttackRoles } from '@/components/prediction/attackRoles';
+import { forecastTone, toneColor } from '@/lib/riskTone';
+import { isPausedRun } from '@/lib/liveRun';
 import { Tabs } from '@/components/ui/Tabs';
 import { useFocusParam } from '@/hooks/useFocusParam';
 import { deriveRiskEntities } from '@/utils/entityRisk';
@@ -56,6 +59,12 @@ export function AttackPredictionPage() {
   const streamActivity = streamActivityId ? grouped.find(a => a.id === streamActivityId) ?? null : null;
   const tabsRef = useRef<HTMLDivElement>(null);
   const roles = useAttackRoles(currentForecast, grouped, liveNodes, liveEdges);
+  // The predicted host is named only while a live session forecasts an attack (same rule as the graph).
+  const nextIp = predictedNextHost(currentForecast, isLive, roles);
+  // Stage-card chip and graph node highlight each other.
+  const [hoverIp, setHoverIp] = useState<string | null>(null);
+  const [graphHoverIp, setGraphHoverIp] = useState<string | null>(null);
+  const [forwardPreview, setForwardPreview] = useState(false);
 
   // ── Selected entity (URL-driven) ─────────────────────────────────────────
   const entityIp = searchParams.get('ip');
@@ -97,6 +106,10 @@ export function AttackPredictionPage() {
     setStreamActivityId(linkedActivity);
     setTab('stream');
   }
+  // The tabs sit below the graph: bring the linked packets into view.
+  useEffect(() => {
+    if (handledActivity) tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [handledActivity]);
 
   // Deep link (?focus=ACT-0003) → open that activity
   const focus = useFocusParam();
@@ -192,7 +205,7 @@ export function AttackPredictionPage() {
       <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16, paddingTop: 14, paddingBottom: 40 }}>
       {!isLive && !forecast ? (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, color: 'var(--text-muted)', paddingTop: '10vh' }}>
-          <AlertTriangle size={64} color="var(--color-warning)" style={{ opacity: 0.8 }} />
+          <AlertTriangle size={64} color="var(--text-muted)" style={{ opacity: 0.8 }} />
           <h2 style={{ fontSize: 24, fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>Live Network Required</h2>
           <p style={{ textAlign: 'center', maxWidth: 450, lineHeight: 1.6, fontSize: 14 }}>
             To view attack predictions, please start the live monitoring network first. The prediction engine requires real-time traffic features to forecast the next stage of an attack.
@@ -212,7 +225,7 @@ export function AttackPredictionPage() {
             <span style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5, flex: 1, minWidth: 240 }}>
               Session{' '}
               <strong style={{ fontFamily: 'var(--font-mono)' }}>{runId ?? session?.session_id ?? '—'}</strong>
-              {isLive ? '' : ' (stopped)'} · {trafficSummary.total.toLocaleString()} packets ·{' '}
+              {isLive ? '' : isPausedRun(session) ? ' (paused)' : ' (stopped)'} · {trafficSummary.total.toLocaleString()} packets ·{' '}
               {grouped.length} grouped activit{grouped.length === 1 ? 'y' : 'ies'}
               {requestedSession && runId && requestedSession !== runId && (
                 <span style={{ color: 'var(--color-warning)', fontWeight: 600 }}> · note: opened for {requestedSession}, a newer session is now active</span>
@@ -220,11 +233,54 @@ export function AttackPredictionPage() {
             </span>
             <button
               onClick={() => navigate('/simulation')}
+              onMouseEnter={() => setForwardPreview(true)}
+              onMouseLeave={() => setForwardPreview(false)}
+              onFocus={() => setForwardPreview(true)}
+              onBlur={() => setForwardPreview(false)}
               title="Project K steps forward across the whole enterprise topology"
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, padding: '6px 12px', borderRadius: 8, background: 'var(--primary-light)', color: 'var(--primary)', border: '1px solid rgba(99,102,241,0.3)', cursor: 'pointer' }}
             >
               <Target size={13} /> Simulate forward paths →
             </button>
+          </div>
+
+          {/* ── Workspace: stage + entity (left) · graph (right) ── */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 300px) minmax(0, 1fr)', gap: 16, alignItems: 'start', flexShrink: 0 }}>
+            <div data-tour="prediction-side" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <StageSummaryCard
+                forecast={forecast} isLive={isLive} roles={roles} selectedIp={entityIp} onSelectIp={selectEntity}
+                nextIp={nextIp} nextNotice={predictionNotice(forecast, isLive, nextIp, isPausedRun(session))}
+                hoverIp={hoverIp ?? graphHoverIp} onHoverIp={setHoverIp}
+              />
+              <EntityPanel
+                entityIp={entityIp}
+                roles={{ ...roles, next: nextIp }}
+                nextTone={forecastTone(forecast, isLive)}
+                activeActivityId={streamActivityId}
+                onSelectActivity={showActivityPackets}
+                onSelectIp={selectEntity}
+                onClear={() => selectEntity(null)}
+                onGenerateFindings={handleGenerateFindings}
+                onEntityReport={handleEntityReport}
+              />
+            </div>
+
+            <div data-tour="entity-graph" style={{ ...cardStyle, padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', height: 'clamp(500px, calc(100vh - 250px), 780px)' }}>
+              <LiveEntityGraph
+                nodes={liveNodes}
+                edges={liveEdges}
+                running={isLive}
+                paused={isPausedRun(session)}
+                forecast={forecast}
+                focusIp={entityIp ?? undefined}
+                roles={roles}
+                riskByIp={riskByIp}
+                onNodeSelect={ip => selectEntity(ip)}
+                hoverIp={hoverIp}
+                onHoverIp={setGraphHoverIp}
+                forwardPreview={forwardPreview}
+              />
+            </div>
           </div>
 
           {/* ── Details in tabs: timeline · raw packet stream · evidence ── */}
@@ -264,53 +320,10 @@ export function AttackPredictionPage() {
             ) : (
               <div style={{ padding: '14px 18px' }}>
                 {tab === 'timeline' && <TimelinePanel entityIp={entityIp} onInvestigate={ip => selectEntity(ip)} />}
-                {tab === 'evidence' && <EvidencePanel forecast={forecast} isBenign={isBenign} />}
+                {tab === 'evidence' && <EvidencePanel forecast={forecast} isBenign={isBenign} running={isLive} />}
               </div>
             )}
           </div>
-
-          {/* ── Workspace: stage + entity (left) · graph (right) ── */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 300px) minmax(0, 1fr)', gap: 16, alignItems: 'start', flexShrink: 0 }}>
-            <div data-tour="prediction-side" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <StageSummaryCard forecast={forecast} isLive={isLive} roles={roles} selectedIp={entityIp} onSelectIp={selectEntity} />
-              <EntityPanel
-                entityIp={entityIp}
-                roles={roles}
-                activeActivityId={streamActivityId}
-                onSelectActivity={showActivityPackets}
-                onSelectIp={selectEntity}
-                onClear={() => selectEntity(null)}
-                onGenerateFindings={handleGenerateFindings}
-                onEntityReport={handleEntityReport}
-              />
-            </div>
-
-            <div data-tour="entity-graph" style={{ ...cardStyle, padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 480 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '10px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
-                <h3 style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
-                  <Network size={14} /> Entity Graph
-                </h3>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  {entityIp ? <>Focused on <strong style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>{entityIp}</strong></> : 'Click a host to investigate it'}
-                </span>
-              </div>
-              <div style={{ flex: 1, minHeight: 440, position: 'relative' }}>
-                <div style={{ position: 'absolute', inset: 0, display: 'flex' }}>
-                <LiveEntityGraph
-                  nodes={liveNodes}
-                  edges={liveEdges}
-                  running={isLive}
-                  focusIp={entityIp ?? undefined}
-                  roles={roles}
-                  riskByIp={riskByIp}
-                  isExpanded
-                  onNodeSelect={ip => selectEntity(ip)}
-                />
-                </div>
-              </div>
-            </div>
-          </div>
-
         </>
       )}
       </div>
@@ -328,7 +341,7 @@ export function AttackPredictionPage() {
 }
 
 // ─── Why was this predicted? ───────────────────────────────────────────────────
-function EvidencePanel({ forecast, isBenign }: { forecast: ForecastResult | null; isBenign: boolean }) {
+function EvidencePanel({ forecast, isBenign, running }: { forecast: ForecastResult | null; isBenign: boolean; running: boolean }) {
   const features = forecast?.supporting_features ?? [];
   const contributions = forecast?.feature_contributions ?? [];
 
@@ -340,6 +353,8 @@ function EvidencePanel({ forecast, isBenign }: { forecast: ForecastResult | null
     );
   }
 
+  const toneOfForecast = toneColor(forecastTone(forecast, running));
+
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 24 }}>
       <div>
@@ -347,7 +362,7 @@ function EvidencePanel({ forecast, isBenign }: { forecast: ForecastResult | null
         {features.length === 0 && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>No supporting features reported.</div>}
         {features.map((f, i) => (
           <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '5px 0', borderBottom: i < features.length - 1 ? '1px solid var(--border-subtle)' : 'none' }}>
-            <span style={{ color: isBenign ? 'var(--color-live)' : 'var(--color-critical)', display: 'inline-flex', marginTop: 2, flexShrink: 0 }}>
+            <span style={{ color: toneOfForecast, display: 'inline-flex', marginTop: 2, flexShrink: 0 }}>
               {isBenign ? <CheckCircle2 size={13} /> : <TrendingUp size={13} />}
             </span>
             <span style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>{f}</span>
@@ -371,9 +386,7 @@ function EvidencePanel({ forecast, isBenign }: { forecast: ForecastResult | null
                 <div style={{
                   height: '100%', borderRadius: 999,
                   width: `${(c.weight * 100).toFixed(1)}%`,
-                  background: isBenign
-                    ? 'linear-gradient(90deg, var(--color-live), #34d399)'
-                    : 'linear-gradient(90deg, var(--color-warning), var(--color-critical))',
+                  background: toneOfForecast,
                   transition: 'width 1s ease',
                 }} />
               </div>

@@ -7,7 +7,7 @@ import type { GroupedActivity } from '@/lib/activityGrouping';
 import type { DashboardEntity } from '@/utils/entityRisk';
 import { isInternalIp } from '@/lib/socPlaybook';
 
-/** DOM id of the overview's Indicators section (KPI cards scroll to it). */
+/** DOM id of the overview's Indicators section (the Decision Strip's indicator count scrolls to it). */
 export const INDICATORS_SECTION_ID = 'hist-overview-indicators';
 
 export interface ResourceIndicator {

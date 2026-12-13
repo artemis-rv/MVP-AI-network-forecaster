@@ -64,7 +64,7 @@ export function EntityBehaviour({ ip, activities, onSelect, compact, alertsAppli
                     {r.activityId}{!alertsApplicable ? '' : r.alertIds.length ? ` · ${r.alertIds.join(', ')}` : ' · no alert yet'}
                   </div>
                 </td>
-                <td style={{ padding: '7px 10px', whiteSpace: 'nowrap', color: r.role === 'source' ? 'var(--color-critical)' : 'var(--text-secondary)', fontWeight: 600 }}>
+                <td style={{ padding: '7px 10px', whiteSpace: 'nowrap', color: 'var(--text-secondary)', fontWeight: 600 }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     {r.role === 'source' ? <ArrowRight size={12} /> : <ArrowLeft size={12} />}
                     {r.role === 'source' ? 'Performed' : 'Targeted'}

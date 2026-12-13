@@ -389,11 +389,29 @@ class ReplayRun:
         self.plan: dict | None = None
         self.error: str | None = None
         self.started_at: float | None = None
+        self.paused_at: float | None = None
         self.position = 0
         self.done = False
 
+    def begin(self) -> None:
+        self.started_at = time.monotonic()
+        self.paused_at = None
+
+    def pause(self) -> None:
+        """Freeze the replay clock; nothing more is released until resume()."""
+        if self.started_at is not None and self.paused_at is None:
+            self.paused_at = time.monotonic()
+
+    def resume(self) -> None:
+        """Continue from the next packet: the paused gap is skipped, not played."""
+        if self.started_at is not None and self.paused_at is not None:
+            self.started_at += time.monotonic() - self.paused_at
+        self.paused_at = None
+
     def elapsed(self) -> float:
-        return 0.0 if self.started_at is None else time.monotonic() - self.started_at
+        if self.started_at is None:
+            return 0.0
+        return (self.paused_at if self.paused_at is not None else time.monotonic()) - self.started_at
 
     def status(self) -> dict:
         case = CASES[self.case_id]
@@ -407,7 +425,8 @@ class ReplayRun:
             "case_id": self.case_id, "title": case["title"], "subtitle": case["subtitle"],
             "organisation": case["organisation"], "hosts": case["hosts"], "summary": case["summary"],
             "source_url": case["source_url"], "credit": case["credit"],
-            "state": "error" if self.error else "preparing" if self.plan is None else "complete" if self.done else "playing",
+            "state": "error" if self.error else "preparing" if self.plan is None else "complete" if self.done
+                     else "paused" if self.paused_at is not None else "playing",
             "error": self.error,
             "elapsed": round(self.elapsed(), 1), "duration": total,
             "speed": self.plan["stats"]["speed"] if self.plan else None,

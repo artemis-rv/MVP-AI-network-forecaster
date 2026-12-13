@@ -288,6 +288,7 @@ function derive(g: GroupedActivity): void {
   const src = hostList(g.sources);
   const dst = hostList(g.targets);
   const dur = fmtDuration(g.lastSeen - g.firstSeen);
+  const within = g.lastSeen - g.firstSeen >= 500 ? ` within ${dur}` : '';   // never "within 0s"
   const hint = g.detectorConfirmed ? (g.detectorReasons[0] ?? '') : '';
   let label: string;
   let shape: string = g.category;
@@ -302,7 +303,7 @@ function derive(g: GroupedActivity): void {
       shape = sweep ? 'sweep' : 'single-host';
       severity = sweep ? 'MEDIUM' : 'LOW';
       mitre = { id: 'T1018', name: 'Remote System Discovery', tactic: 'Discovery' };
-      reason = `${n} ICMP probes from ${src} to ${g.targets.length} host(s) within ${dur}.`;
+      reason = `${n} ICMP probes from ${src} to ${g.targets.length} host(s)${within}.`;
       break;
     }
     case 'port_scan': {
@@ -313,8 +314,8 @@ function derive(g: GroupedActivity): void {
       mitre = { id: 'T1046', name: 'Network Service Discovery', tactic: 'Discovery' };
       const syn = g.tcpFlags['SYN'] ?? 0;
       reason = sweep
-        ? `${src} probed ${g.targets.length} hosts across ${g.portCount} ports within ${dur}.`
-        : `${g.portCount} distinct ports probed on ${dst} by ${src} within ${dur}${syn ? `; ${syn} SYN-only packets` : ''}.`;
+        ? `${src} probed ${g.targets.length} hosts across ${g.portCount} ports${within}.`
+        : `${g.portCount} distinct ports probed on ${dst} by ${src}${within}${syn ? `; ${syn} SYN-only packets` : ''}.`;
       break;
     }
     case 'auth_probe': {
@@ -323,7 +324,7 @@ function derive(g: GroupedActivity): void {
       shape = g.sources.length > 1 ? 'distributed' : 'single-source';
       severity = n >= 250 ? 'CRITICAL' : 'HIGH';
       mitre = { id: 'T1110', name: 'Brute Force', tactic: 'Credential Access' };
-      reason = `${n} repeated connection attempts to ${svc} on ${dst} from ${src} within ${dur}.`;
+      reason = `${n} repeated connection attempts to ${svc} on ${dst} from ${src}${within}.`;
       break;
     }
     case 'lateral_movement': {
@@ -337,7 +338,7 @@ function derive(g: GroupedActivity): void {
         if (svc) portCounts[svc] = (portCounts[svc] ?? 0) + 1;
       }
       mitre = LATERAL_MITRE[dominant(portCounts) ?? svcs[0] ?? 'SMB'] ?? LATERAL_MITRE.SMB;
-      reason = `${src} opened ${n} remote-service connections (${svcs.join(', ') || 'admin ports'}) to internal host ${dst} within ${dur}.`;
+      reason = `${src} opened ${n} remote-service connections (${svcs.join(', ') || 'admin ports'}) to internal host ${dst}${within}.`;
       break;
     }
     case 'suspicious_dns': {
@@ -345,7 +346,7 @@ function derive(g: GroupedActivity): void {
       label = 'Suspicious DNS Queries';
       severity = n >= 60 ? 'HIGH' : 'MEDIUM';
       mitre = { id: 'T1071.004', name: 'Application Layer Protocol: DNS', tactic: 'Command and Control' };
-      reason = `${n} DNS queries from ${src}${domains.length ? ` for ${domains.slice(0, 3).join(', ')}` : ''} within ${dur}.`;
+      reason = `${n} DNS queries from ${src}${domains.length ? ` for ${domains.slice(0, 3).join(', ')}` : ''}${within}.`;
       break;
     }
     case 'data_transfer': {
@@ -356,7 +357,7 @@ function derive(g: GroupedActivity): void {
       mitre = external
         ? { id: 'T1041', name: 'Exfiltration Over C2 Channel', tactic: 'Exfiltration' }
         : { id: 'T1074', name: 'Data Staged', tactic: 'Collection' };
-      reason = `${n} transfer packets from ${src} to ${dst}${g.bytes !== null ? ` totalling ${fmtBytes(g.bytes)}` : ''} within ${dur}.`;
+      reason = `${n} transfer packets from ${src} to ${dst}${g.bytes !== null ? ` totalling ${fmtBytes(g.bytes)}` : ''}${within}.`;
       break;
     }
     case 'c2_channel': {
@@ -368,7 +369,7 @@ function derive(g: GroupedActivity): void {
         ? { id: 'T1071.001', name: 'Application Layer Protocol: Web Protocols', tactic: 'Command and Control' }
         : { id: 'T1571', name: 'Non-Standard Port', tactic: 'Command and Control' };
       reason = beacon
-        ? `${src} keeps checking in with external ${dst} on port(s) ${g.ports.slice(0, 5).join(', ')} at a regular interval (${n} packets within ${dur}).`
+        ? `${src} keeps checking in with external ${dst} on port(s) ${g.ports.slice(0, 5).join(', ')} at a regular interval (${n} packets${within}).`
         : `${src} communicated with ${dst} on port(s) ${g.ports.slice(0, 5).join(', ')}.`;
       break;
     }
@@ -378,7 +379,7 @@ function derive(g: GroupedActivity): void {
       shape = 'external';
       severity = 'CRITICAL';
       mitre = { id: 'T1078', name: 'Valid Accounts', tactic: 'Initial Access' };
-      reason = `${src} holds an interactive ${svc} session on ${dst} after the brute force (${n} packets within ${dur}).`;
+      reason = `${src} holds an interactive ${svc} session on ${dst} after the brute force (${n} packets${within}).`;
       break;
     }
     case 'tool_download': {
@@ -400,7 +401,7 @@ function derive(g: GroupedActivity): void {
       label = 'Anomalous Flow Pattern';
       severity = n >= 50 ? 'MEDIUM' : 'LOW';
       mitre = null;
-      reason = `${n} packets flagged by the traffic classifier between ${src} and ${dst} within ${dur}.`;
+      reason = `${n} packets flagged by the traffic classifier between ${src} and ${dst}${within}.`;
   }
 
   if (g.detectorConfirmed && hint) {

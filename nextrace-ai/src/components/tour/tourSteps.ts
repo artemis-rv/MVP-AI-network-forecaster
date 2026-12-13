@@ -38,10 +38,12 @@ const PAGES: { prefix: string; steps: TourStep[] }[] = [
   {
     prefix: '/historical-pcap',
     steps: [
-      { selector: '[data-tour="hist-kpis"]', title: 'Capture at a glance', body: 'Indicators found, highest severity and affected assets. Click a card to jump to the indicators, open the most severe activity, or list the affected assets.' },
-      { selector: '[data-tour="stage-map"]', title: 'Where the attack got to', body: 'Kill-chain stages observed in the capture, with the activities that prove each one.' },
-      { selector: '[data-tour="hist-tabs"]', title: 'Tabs instead of scrolling', body: 'Overview is the summary: what happened, affected assets, indicators found and next actions. The other tabs hold the entities and activities, timeline, relationships, and evidence (capture details and SHA-256 hash integrity).' },
-      { selector: '[data-tour="hist-overview"]', title: 'Incident summary', body: 'One line per activity in time order, the affected assets, indicators found (resources, domains, flagged entities, credential use) and prioritised next actions. Click a line to inspect it.' },
+      { selector: '[data-tour="hist-decision"]', title: 'What to do now', body: 'The most severe activity, the recommended action for it, the affected assets and the attack stage. The button saves an incident report; it does not change the network.' },
+      { selector: '[data-tour="stage-map"]', title: 'Where the attack got to', body: 'One segment per kill-chain stage, filled when observed. Click a filled segment to inspect the most severe activity behind it.' },
+      { selector: '[data-tour="hist-indicators"]', title: 'Indicators found', body: 'The top three from requested files, domains, flagged hosts and credential activity. Show all adds the rest and every detector indicator.' },
+      { selector: '[data-tour="hist-timeline"]', title: 'Timeline', body: 'Traffic per time window, the most severe event pinned, then one line per activity in time order. Click a line to inspect it.' },
+      { selector: '[data-tour="hist-relationships"]', title: 'Who reached whom', body: 'The attack path by default. Expand for the host table or the full relationship graph.' },
+      { selector: '[data-tour="hist-evidence"]', title: 'Evidence', body: 'Collapsed until needed: capture details, SHA-256 integrity status, requested paths and flagged flows.' },
     ],
   },
   {

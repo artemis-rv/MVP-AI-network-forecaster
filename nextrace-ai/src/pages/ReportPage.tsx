@@ -14,13 +14,14 @@ import { useFindingsStore, getFilteredFindings } from '@/store/findingsStore';
 import type { Finding, Report, ReportSection, FindingSeverity, FindingCategory } from '@/types/report';
 import { generateSecurityReportPdf } from '@/utils/pdfGenerator';
 import { StageMap, type StageMapItem } from '@/components/activity/StageMap';
+import { severityTone, toneColor, toneMix, toneTint } from '@/lib/riskTone';
 
 // ── Design tokens (reuse NEXTRACE AI palette) ─────────────────────────────────
 const SEV: Record<FindingSeverity, { color: string; bg: string; border: string }> = {
-  CRITICAL: { color: '#b91c1c', bg: '#fee2e2',  border: '#fca5a5' },
-  HIGH:     { color: '#dc2626', bg: '#fee2e2',  border: '#fca5a5' },
-  MEDIUM:   { color: '#d97706', bg: '#fef3c7',  border: '#fcd34d' },
-  LOW:      { color: '#059669', bg: '#d1fae5',  border: '#6ee7b7' },
+  CRITICAL: { color: toneColor('critical'), bg: toneTint('critical'), border: toneMix('critical', 40) },
+  HIGH:     { color: toneColor('high'),     bg: toneTint('high'),     border: toneMix('high', 40) },
+  MEDIUM:   { color: toneColor('medium'),   bg: toneTint('medium'),   border: toneMix('medium', 40) },
+  LOW:      { color: toneColor('low'),      bg: toneTint('low'),      border: toneMix('low', 40) },
 };
 
 function tsLabel(ts: number): string {
@@ -249,7 +250,7 @@ export function ReportPage() {
           {[...report.metadata.kpis, { label: 'Findings', value: `${total} (${critical + high} high+)`, tone: undefined }].map(k => (
             <div key={k.label} style={{ ...card, padding: '12px 16px' }}>
               <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{k.label}</div>
-              <div style={{ fontSize: 20, fontWeight: 800, marginTop: 2, color: k.tone === 'critical' ? '#b91c1c' : k.tone === 'high' ? '#c2410c' : 'var(--text-primary)' }}>{k.value}</div>
+              <div style={{ fontSize: 20, fontWeight: 800, marginTop: 2, color: k.tone && Number(k.value) > 0 ? toneColor(severityTone(k.tone)) : 'var(--text-primary)' }}>{k.value}</div>
             </div>
           ))}
         </div>
@@ -258,9 +259,9 @@ export function ReportPage() {
       {/* ── Findings Summary KPI cards (reports without headline figures, e.g. backend-generated) ── */}
       {!report.metadata.kpis?.length && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 16, marginBottom: 24 }}>
         <KpiCard label="Total Findings" value={total}    color="var(--primary)"    icon={<BarChart2 size={18}/>} />
-        <KpiCard label="High / Critical" value={critical + high} color="#dc2626" icon={<Shield size={18}/>} />
-        <KpiCard label="Medium"          value={medium}  color="#d97706"           icon={<AlertTriangle size={18}/>} />
-        <KpiCard label="Low"             value={low}     color="#059669"           icon={<CheckCircle size={18}/>} />
+        <KpiCard label="High / Critical" value={critical + high} color={toneColor(critical ? 'critical' : high ? 'high' : 'neutral')} icon={<Shield size={18}/>} />
+        <KpiCard label="Medium"          value={medium}  color={toneColor(medium ? 'medium' : 'neutral')} icon={<AlertTriangle size={18}/>} />
+        <KpiCard label="Low"             value={low}     color={toneColor(low ? 'low' : 'neutral')}       icon={<CheckCircle size={18}/>} />
       </div>}
 
       {/* ── Findings Table ── */}
@@ -409,7 +410,7 @@ function FindingRow({
         {!isSelected && <ChevronRight size={11} style={{ marginLeft: 6, color: 'var(--text-muted)' }} />}
       </td>
       <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
-        <ConfidencePill value={finding.confidence} />
+        <ConfidencePill value={finding.confidence} severity={finding.severity} />
       </td>
       <td style={{ padding: '10px 14px', fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap' }}>
         {finding.source_type} / {finding.source_id.slice(0, 16)}
@@ -425,7 +426,7 @@ function FindingDetailPanel({ finding, onClose }: { finding: Finding; onClose: (
       ...card,
       marginBottom: 16,
       border: `1px solid ${s.border}`,
-      background: s.bg + '33',
+      background: `color-mix(in srgb, ${s.bg} 20%, var(--bg-card))`,
     }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -435,7 +436,7 @@ function FindingDetailPanel({ finding, onClose }: { finding: Finding; onClose: (
           <span style={{ fontSize: 11, color: 'var(--text-muted)', background: 'var(--bg-workspace)', padding: '2px 8px', borderRadius: 999, border: '1px solid var(--border-subtle)' }}>
             {finding.category}
           </span>
-          <ConfidencePill value={finding.confidence} />
+          <ConfidencePill value={finding.confidence} severity={finding.severity} />
         </div>
         <button onClick={onClose} style={{ ...ghostBtnStyle, padding: '4px 10px', fontSize: 11 }}>
           <XCircle size={12} /> Close
@@ -628,7 +629,8 @@ function SectionContent({ content }: { content: Record<string, any> }) {
   );
 }
 
-const PRIORITY_COLOR: Record<string, string> = { Immediate: '#b91c1c', Next: '#b45309', 'Follow-up': 'var(--text-muted)' };
+// Action priority is an order of work, not a risk level, so it is told apart by weight and label.
+const PRIORITY_COLOR: Record<string, string> = { Immediate: 'var(--text-primary)', Next: 'var(--text-secondary)', 'Follow-up': 'var(--text-muted)' };
 
 function AssetTable({ rows }: { rows: { ip: string; role: string; impact: string; severity: FindingSeverity; activities: string[] }[] }) {
   return (
@@ -774,11 +776,11 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-function ConfidencePill({ value }: { value: number }) {
-  const color = value >= 65 ? '#059669' : value >= 45 ? '#d97706' : '#94a3b8';
-  const bg    = value >= 65 ? '#d1fae5' : value >= 45 ? '#fef3c7' : 'var(--bg-input)';
+/** Confidence takes the finding's severity colour: a confident LOW finding must not look red. */
+function ConfidencePill({ value, severity }: { value: number; severity: FindingSeverity }) {
+  const tone = severityTone(severity);
   return (
-    <span style={{ fontSize: 10, fontWeight: 800, padding: '2px 8px', borderRadius: 999, background: bg, color, border: `1px solid ${color}40` }}>
+    <span style={{ fontSize: 10, fontWeight: 800, padding: '2px 8px', borderRadius: 999, background: toneTint(tone), color: toneColor(tone), border: `1px solid ${toneMix(tone, 25)}` }}>
       {value}% conf.
     </span>
   );

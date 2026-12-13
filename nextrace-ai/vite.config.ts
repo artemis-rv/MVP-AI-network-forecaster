@@ -8,6 +8,8 @@ export default defineConfig({
     tailwindcss(),
   ],
   resolve: {
+    // reagraph pins an older three in its own node_modules; bundle and run a single copy.
+    dedupe: ['three'],
     alias: {
       '@': `${import.meta.dirname}/src`,
     },

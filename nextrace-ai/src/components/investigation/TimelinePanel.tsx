@@ -28,7 +28,7 @@ export function TimelinePanel({ entityIp, onInvestigate }: {
         filterIp={entityIp ?? undefined}
         onSelect={a => setInspectId(a.id)}
         linkFor={a => activityHref(a.id)}
-        predicted={showPrediction && currentForecast ? { stage: currentForecast.predicted_next_stage, target: currentForecast.target } : null}
+        predicted={showPrediction && currentForecast ? { stage: currentForecast.predicted_next_stage, target: currentForecast.target, confidence: currentForecast.confidence } : null}
         maxHeight={320}
         emptyText={entityIp ? 'No grouped activity involves this entity.' : 'No grouped activity yet.'}
       />

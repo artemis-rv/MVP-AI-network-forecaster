@@ -18,6 +18,7 @@ import type { DemoMode, WindowSecs } from '@/types/live';
 import { significantActivities, type GroupedActivity } from '@/lib/activityGrouping';
 import { LiveActivityTable } from '@/components/activity/LiveActivityTable';
 import { useFocusParam } from '@/hooks/useFocusParam';
+import { hasOrphanedRun, isPausedRun, planStart, runStartMs, startSettings } from '@/lib/liveRun';
 import '@/components/activity/liveMonitoring.css';
 
 
@@ -88,6 +89,12 @@ export function LiveMonitoringPage() {
   }
 
   const isRunning = session?.running ?? false;
+  // Stop pauses the run: the server keeps it, Start resumes it, only Reset clears it.
+  const isPaused = isPausedRun(session);
+  const orphaned = hasOrphanedRun(session, runId);
+  const settingsLocked = isRunning || isPaused;
+  const shownMode = isPaused && session ? session.mode : mode;
+  const shownWindow = isPaused && session ? session.window_seconds : windowSeconds;
   const [starting, setStarting] = useState(false);
   const [stopping, setStopping] = useState(false);
 
@@ -174,7 +181,9 @@ export function LiveMonitoringPage() {
         try {
           const status = await apiService.getLiveStatus();
           useLiveStore.getState().setSession(status);
-          if (status.running && !wsConnected) {
+          // A stopped run keeps its socket too: it carries status, and the server keeps a session with an open
+          // socket, so the stopped run survives until Reset.
+          if ((status.running || isPausedRun(status)) && !wsConnected) {
             wsService.connect();
           }
         } catch (e) {
@@ -185,18 +194,40 @@ export function LiveMonitoringPage() {
   }, [setBackendAvailable, wsConnected]);
 
 
-  // ── Start / Stop handlers ────────────────────────────────────
+  // ── Start / Stop / Reset handlers ─────────────────────────────
   async function handleStart() {
     setStarting(true);
+    const store = useLiveStore.getState();
+    const current = store.session;
+    // Decided before the request, so packets that arrive right after it are never wiped.
+    const plan = planStart(current, store.runStartedAt);
+    if (plan === 'fresh') store.beginRun();
+    else if (plan === 'resume-adopt') store.clearEvents();   // browser data is not from the server's run
     try {
-      // Every start is a new session run: activities, alerts context and forecast begin empty.
-      useLiveStore.getState().beginRun();
-      const res = await apiService.startLive({ mode, window_seconds: windowSeconds });
-      useLiveStore.getState().setSession(res.status);
+      const res = await apiService.startLive(startSettings(current, mode, windowSeconds));
+      const live = useLiveStore.getState();
+      live.setSession(res.status);
+      const serverStart = runStartMs(res.status);
+      if (res.result === 'started' && plan !== 'fresh') {
+        // The server lost the stopped run (restarted or idle-expired) between the last status and this Start.
+        live.beginRun(serverStart ?? undefined);
+        addToast('The stopped run was no longer on the server, so a new run started.', 'info');
+      } else {
+        if (serverStart !== null && serverStart !== live.runStartedAt) live.adoptRun(serverStart);
+        addToast(res.result === 'resumed' ? 'Live demo resumed from where it stopped.' : 'Live demo started — streaming events.', 'success');
+      }
       wsService.connect();
-      addToast('Live demo started — streaming events.', 'success');
-    } catch {
-      addToast('Unable to connect to live demo backend. Is it running on port 8000?', 'error');
+    } catch (err) {
+      // A failed fresh Start leaves no run behind (no run id the server never had).
+      if (plan === 'fresh') useLiveStore.getState().endRun();
+      if (err instanceof Error && err.message.includes('→ 409')) {
+        // A stopped run with other settings exists on the server: show it, so Start resumes it.
+        const status = await apiService.getLiveStatus().catch(() => null);
+        if (status) useLiveStore.getState().setSession(status);
+        addToast('A stopped run with other settings exists. Start resumes it; Reset clears it to change settings.', 'error');
+      } else {
+        addToast('Unable to connect to live demo backend. Is it running on port 8000?', 'error');
+      }
     } finally {
       setStarting(false);
     }
@@ -205,10 +236,11 @@ export function LiveMonitoringPage() {
   async function handleStop() {
     setStopping(true);
     try {
+      // Pause only: packets, activities, alerts, forecast and counters stay, here and on the server.
+      // The socket stays open so the stopped run's status keeps arriving.
       const res = await apiService.stopLive();
-      useLiveStore.getState().setSession(res.status);
-      wsService.disconnect();
-      addToast('Live demo stopped.', 'info');
+      if (res.status) useLiveStore.getState().setSession(res.status);
+      addToast('Live demo stopped. Start resumes from this point; Reset starts over.', 'info');
     } catch {
       addToast('Stop request failed. Backend may be unreachable.', 'error');
     } finally {
@@ -220,18 +252,13 @@ export function LiveMonitoringPage() {
     try {
       wsService.disconnect();
       const res = await apiService.resetLive().catch(() => null);
-      useLiveStore.getState().clearEvents();
-      if (res?.status) {
-        useLiveStore.getState().setSession(res.status);
-      } else {
-        const status = await apiService.getLiveStatus().catch(() => null);
-        if (status) {
-          useLiveStore.getState().setSession(status);
-        }
-      }
-      addToast('Session and live entities reset.', 'info');
+      // The only place a run is cleared: data, alerts context, forecast and the run id.
+      useLiveStore.getState().endRun();
+      const status = res?.status ?? await apiService.getLiveStatus().catch(() => null);
+      if (status) useLiveStore.getState().setSession(status);
+      addToast('Session reset. The next Start begins a new run.', 'info');
     } catch {
-      useLiveStore.getState().clearEvents();
+      useLiveStore.getState().endRun();
       addToast('Reset completed.', 'info');
     }
   }
@@ -247,10 +274,10 @@ export function LiveMonitoringPage() {
   }
 
   const connection = !isRunning ? 'stopped' : wsConnected ? 'live' : 'reconnecting';
-  const statusLabel = { live: 'Live', reconnecting: 'Reconnecting', stopped: 'Stopped' }[connection];
+  const statusLabel = isPaused ? 'Paused' : { live: 'Live', reconnecting: 'Reconnecting', stopped: 'Stopped' }[connection];
 
-  // Packet totals on screen. The backend zeroes its counters on stop and, while running, reports them only
-  // every so often; the store counts each batch received. Use the store after a stop or when it is ahead.
+  // Packet totals on screen. The backend keeps its counters while stopped and, while running, reports them only
+  // every so often; the store counts each batch received. Use the store when it is ahead or the server lost the run.
   const fromStore = isRunning
     ? trafficSummary.total >= (session?.packet_count ?? 0)
     : trafficSummary.total > 0;
@@ -275,10 +302,11 @@ export function LiveMonitoringPage() {
         }
     : trafficSummary.total > 0
       ? {
-          title: 'Session stopped',
-          body: belowThreshold
+          title: isPaused ? 'Session paused' : 'Session stopped',
+          body: (belowThreshold
             ? `${suspiciousSeen} seen, too few in any one group to list as an activity.`
-            : `No suspicious activity was grouped from ${trafficSummary.total.toLocaleString()} packets.`,
+            : `No suspicious activity was grouped from ${trafficSummary.total.toLocaleString()} packets.`)
+            + (isPaused ? ' Resume continues from where it stopped; Reset starts over.' : ''),
         }
       : {
           title: 'No session data',
@@ -297,7 +325,13 @@ export function LiveMonitoringPage() {
             <span className="lm-status__dot" aria-hidden="true" />
             {statusLabel}
           </span>
-          <p className="lm-subtitle">Demo traffic, grouped into detected activities</p>
+          <p className="lm-subtitle">
+            {isPaused
+              ? 'Paused. Resume continues this run from where it stopped; Reset starts a new one.'
+              : orphaned
+                ? 'The server no longer holds this stopped run (for example, it was restarted). Start begins a new run.'
+                : 'Demo traffic, grouped into detected activities'}
+          </p>
         </div>
 
         {/* Start / Stop */}
@@ -308,15 +342,18 @@ export function LiveMonitoringPage() {
               className="lm-btn lm-btn--primary"
               onClick={handleStart}
               disabled={starting || !backendAvailable}
+              title={isPaused ? 'Continue this run from where it stopped' : undefined}
             >
-              {starting ? 'Starting…' : <><Play size={14} /> Start Live Demo</>}
+              {starting
+                ? (isPaused ? 'Resuming…' : 'Starting…')
+                : <><Play size={14} /> {isPaused ? 'Resume' : 'Start Live Demo'}</>}
             </button>
           ) : (
-            <button type="button" className="lm-btn" onClick={handleStop} disabled={stopping}>
+            <button type="button" className="lm-btn" onClick={handleStop} disabled={stopping} title="Pause the run; Start resumes it from this point">
               {stopping ? 'Stopping…' : <><Square size={14} /> Stop</>}
             </button>
           )}
-          <button type="button" className="lm-btn" onClick={handleReset} title="Reset Entities & Session">
+          <button type="button" className="lm-btn" onClick={handleReset} title="Clear this run; the next Start begins a new one">
             <RotateCcw size={14} /> Reset
           </button>
         </div>
@@ -324,12 +361,16 @@ export function LiveMonitoringPage() {
       </header>
 
       {/* ── Capture settings ── */}
-      <div className="lm-settings" title={isRunning ? 'Stop the session to change these settings' : undefined}>
+      <div
+        className="lm-settings"
+        title={isRunning ? 'Stop and reset the session to change these settings'
+          : isPaused ? 'A stopped run keeps its settings. Reset to change them' : undefined}
+      >
         <div className="lm-setting">
           <span className="lm-setting__label" id="lm-mode-label">Traffic mode</span>
           <div className="lm-segment" role="group" aria-labelledby="lm-mode-label">
             {modes.map(m => (
-              <button key={m} type="button" aria-pressed={mode === m} disabled={isRunning} onClick={() => setMode(m)}>
+              <button key={m} type="button" aria-pressed={shownMode === m} disabled={settingsLocked} onClick={() => setMode(m)}>
                 {m === 'suspicious' ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
                 {MODE_LABEL[m]}
               </button>
@@ -340,7 +381,7 @@ export function LiveMonitoringPage() {
           <span className="lm-setting__label" id="lm-window-label">Temporal window</span>
           <div className="lm-segment" role="group" aria-labelledby="lm-window-label">
             {WINDOW_OPTIONS.map(w => (
-              <button key={w} type="button" aria-pressed={windowSeconds === w} disabled={isRunning} onClick={() => setWindowSeconds(w)}>
+              <button key={w} type="button" aria-pressed={shownWindow === w} disabled={settingsLocked} onClick={() => setWindowSeconds(w)}>
                 {w}s
               </button>
             ))}
@@ -383,8 +424,8 @@ export function LiveMonitoringPage() {
           <Stat label="Packets" value={counts?.total.toLocaleString()} />
           <Stat label="Suspicious" value={counts?.suspicious.toLocaleString()} />
           <Stat label="Benign" value={counts?.benign.toLocaleString()} />
-          {/* The entity list is cleared on stop, so a stopped run has no figure to show. */}
-          <Stat label="Entities" value={!isRunning && trafficSummary.total > 0 ? undefined : session?.active_entities.length.toString()} />
+          {/* The server keeps the entity list while stopped; after a server restart it has none for this run. */}
+          <Stat label="Entities" value={orphaned ? undefined : session?.active_entities.length.toString()} />
           <Stat label="Window" value={session ? `${session.window_seconds}s` : undefined} />
           <Stat label="Session" value={session ? runId ?? session.session_id : undefined} title={session ? runId ?? session.session_id : undefined} />
         </dl>
@@ -405,6 +446,8 @@ export function LiveMonitoringPage() {
           key={runId ?? 'none'}
           activities={grouped}
           running={isRunning}
+          paused={isPaused}
+          pausedAt={session?.paused_at ? Date.parse(session.paused_at) : undefined}
           onSelect={a => navigate(investigateHref(a))}
           highlight={highlight}
           emptyTitle={empty.title}

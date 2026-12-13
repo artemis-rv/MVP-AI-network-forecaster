@@ -5,14 +5,18 @@ import { useAppStore, AppNotification } from '@/store/appStore';
 import { useLiveStore } from '@/store/liveStore';
 import { useAlertStore } from '@/store/alertStore';
 import { useSessionAlerts } from '@/lib/useSessionAlerts';
+import { isPausedRun } from '@/lib/liveRun';
 import { apiService } from '@/services/api';
 import { wsService } from '@/services/websocket';
 import { LiveIndicator } from '@/components/layout/LiveIndicator';
 import { startTour } from '@/components/tour/tourStore';
+import { ON_TONE, severityTone, toneColor, toneMix, toneTint, worstTone } from '@/lib/riskTone';
 import { buildSearchIndex, searchIndex, type SearchResult, type SearchKind } from '@/lib/globalSearch';
 
+// Result categories, not risk levels, so none of them uses a risk colour.
 const KIND_COLOR: Record<SearchKind, string> = {
-  IP: '#3b82f6', Activity: '#ef4444', Alert: '#f97316', Finding: '#8b5cf6', Report: '#0ea5e9', Stage: '#eab308', Page: '#64748b',
+  IP: '#3b82f6', Activity: 'var(--risk-neutral)', Alert: 'var(--risk-neutral)', Finding: '#8b5cf6', Report: '#0ea5e9',
+  Stage: 'var(--risk-neutral)', Page: 'var(--risk-neutral)',
 };
 
 /** Wraps every occurrence of the query tokens in <mark>, like find-in-document. */
@@ -47,6 +51,8 @@ export function TopBar() {
     return notifications.filter((n) => !n.alertId || ids.has(n.id));
   }, [notifications, runAlerts]);
   const activeAlertsBadge = runNotifications.filter((n) => !n.read).length;
+  // The count takes the colour of the worst severity it counts.
+  const badgeTone = worstTone(runNotifications.filter((n) => !n.read).map((n) => n.severity));
 
   useEffect(() => {
     syncNotificationsFromAlerts(runAlerts);
@@ -59,7 +65,7 @@ export function TopBar() {
       .then((status) => {
         useLiveStore.getState().setSession(status);
         // TopBar mounts once per page load, so no socket exists yet — connect whenever a session is running
-        if (status.running) wsService.connect();
+        if (status.running || isPausedRun(status)) wsService.connect();   // a stopped run keeps its socket (resume)
       })
       .catch(() => { /* backend offline — Live Monitoring shows the retry banner */ });
     fetchAlerts();
@@ -298,7 +304,7 @@ export function TopBar() {
                     >
                       <span style={{
                         flexShrink: 0, marginTop: 1, fontSize: 10, fontWeight: 700, letterSpacing: 0.3, textTransform: 'uppercase',
-                        color: KIND_COLOR[r.kind], background: `${KIND_COLOR[r.kind]}1a`, borderRadius: 4, padding: '2px 6px', minWidth: 58, textAlign: 'center',
+                        color: KIND_COLOR[r.kind], background: `color-mix(in srgb, ${KIND_COLOR[r.kind]} 10%, transparent)`, borderRadius: 4, padding: '2px 6px', minWidth: 58, textAlign: 'center',
                       }}>{r.kind}</span>
                       <span style={{ minWidth: 0, flex: 1 }}>
                         <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -366,8 +372,8 @@ export function TopBar() {
                 minWidth: 18,
                 height: 18,
                 padding: '0 4px',
-                background: 'var(--color-critical)',
-                color: 'white',
+                background: toneColor(badgeTone),
+                color: ON_TONE,
                 borderRadius: 999,
                 fontSize: 10,
                 fontWeight: 800,
@@ -375,7 +381,7 @@ export function TopBar() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 border: '2px solid white',
-                boxShadow: '0 1px 4px rgba(239, 68, 68, 0.4)',
+                boxShadow: `0 1px 4px ${toneMix(badgeTone, 40)}`,
                 lineHeight: 1,
               }}
             >
@@ -417,8 +423,8 @@ export function TopBar() {
                 {activeAlertsBadge > 0 ? (
                   <span style={{
                     fontSize: 10,
-                    background: 'var(--color-critical-light)',
-                    color: 'var(--color-critical)',
+                    background: toneTint(badgeTone),
+                    color: toneColor(badgeTone),
                     padding: '1px 6px',
                     borderRadius: 999,
                     fontWeight: 700,
@@ -451,22 +457,22 @@ export function TopBar() {
                       gap: '12px',
                       padding: '12px 16px',
                       borderBottom: '1px solid var(--border-subtle)',
-                      background: n.read ? 'white' : 'rgba(99,102,241,0.03)',
+                      background: n.read ? 'transparent' : 'rgba(99,102,241,0.03)',
                       transition: 'background var(--transition-fast)',
                       cursor: 'pointer',
                     }}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = '#f8faff')}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = n.read ? 'white' : 'rgba(99,102,241,0.03)')}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-workspace)')}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = n.read ? 'transparent' : 'rgba(99,102,241,0.03)')}
                   >
                     <div
                       style={{
                         width: 9,
                         height: 9,
                         borderRadius: '50%',
-                        background: n.read ? 'var(--border-default)' : severityColor(n.severity),
+                        background: n.read ? 'var(--border-default)' : toneColor(severityTone(n.severity)),
                         marginTop: 4,
                         flexShrink: 0,
-                        boxShadow: n.read ? 'none' : `0 0 6px ${severityColor(n.severity)}`,
+                        boxShadow: n.read ? 'none' : `0 0 6px ${toneColor(severityTone(n.severity))}`,
                       }}
                     />
                     <div style={{ flex: 1, minWidth: 0 }}>
@@ -485,8 +491,8 @@ export function TopBar() {
                           fontSize: 9,
                           fontWeight: 800,
                           textTransform: 'uppercase',
-                          color: severityColor(n.severity),
-                          background: `${severityColor(n.severity)}15`,
+                          color: toneColor(severityTone(n.severity)),
+                          background: toneTint(severityTone(n.severity)),
                           padding: '1px 5px',
                           borderRadius: 4,
                           flexShrink: 0
@@ -512,7 +518,7 @@ export function TopBar() {
                           <span style={{
                             fontSize: 10,
                             fontWeight: 700,
-                            color: n.status === 'RESOLVED' ? 'var(--color-live)' : n.status === 'OPEN' ? 'var(--color-critical)' : 'var(--color-warning)',
+                            color: n.status === 'RESOLVED' ? toneColor('ok') : n.status === 'OPEN' ? 'var(--text-primary)' : 'var(--text-secondary)',
                           }}>
                             {n.status}
                           </span>
@@ -715,16 +721,4 @@ export function TopBar() {
       </div>
     </header>
   );
-}
-
-function severityColor(severity: string) {
-  switch (severity?.toLowerCase()) {
-    case 'critical': return 'var(--color-critical)';
-    case 'high': return '#f97316';
-    case 'warning':
-    case 'medium': return 'var(--color-warning)';
-    case 'info':
-    case 'low': return 'var(--primary)';
-    default: return 'var(--text-muted)';
-  }
 }

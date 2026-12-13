@@ -8,7 +8,7 @@ import {
   type ActivityCategory, type GroupedActivity, SEVERITY_RANK,
   formatActivityBytes, formatActivityDuration,
 } from '@/lib/activityGrouping';
-import type { AlertSeverity } from '@/types/alert';
+import type { Alert, AlertSeverity } from '@/types/alert';
 
 // ── Asset roles ───────────────────────────────────────────────────────────────
 
@@ -40,7 +40,7 @@ export interface AffectedAsset {
 
 /** Categories where the originating internal host is itself the victim (infected / leaking). */
 const SOURCE_IS_VICTIM: Partial<Record<ActivityCategory, string>> = {
-  suspicious_dns: 'Likely infected — beaconing over DNS',
+  suspicious_dns: 'Possibly infected — unusual DNS lookups',
   data_transfer: 'Data leaving this host',
   c2_channel: 'Possible backdoor on this host',
   tool_download: 'Infected — downloaded an attacker tool',
@@ -136,7 +136,7 @@ export function explainActivity(a: GroupedActivity): string {
   const src = hosts(a.sources);
   const dst = hosts(a.targets);
   // Omitted when unknown: detector indicators can share one timestamp and may carry no port.
-  const inDur = a.lastSeen > a.firstSeen ? ` in ${formatActivityDuration(a.lastSeen - a.firstSeen)}` : '';
+  const inDur = a.lastSeen - a.firstSeen >= 500 ? ` in ${formatActivityDuration(a.lastSeen - a.firstSeen)}` : '';
   const ports = a.portCount > 0 ? `${a.portCount} different ports` : 'multiple ports';
   switch (a.category) {
     case 'port_scan':
@@ -295,6 +295,35 @@ export function recommendedActions(activities: GroupedActivity[], limit = 10): R
 
 export function actionLine(r: RecommendedAction): string {
   return `[${r.priority}] ${r.action} — ${r.rationale}`;
+}
+
+// ── Alert as shown ────────────────────────────────────────────────────────────
+
+/** The activity behind an alert while it is still in the current run (ids restart every run). */
+export function liveActivityOf(alert: Alert, runStartedAt: number | null, activities: GroupedActivity[]): GroupedActivity | null {
+  if (!alert.activity_id || !runStartedAt || Date.parse(alert.created_at) < runStartedAt) return null;
+  return activities.find(a => a.id === alert.activity_id) ?? null;
+}
+
+/** Stored texts written before zero durations were left out. */
+const noZeroDuration = (text: string | undefined) => text?.replace(/ (in|within) 0s\b/g, '');
+
+/**
+ * The alert as the drawer and the assistant show it: its live state (explanation, assets and actions grow
+ * with the activity) while that is still known, else the stored snapshot.
+ */
+export function alertView(stored: Alert, activity: GroupedActivity | null): Alert {
+  const alert = activity ? {
+    ...stored,
+    explanation: explainActivity(activity),
+    affected_assets: affectedAssetsOf(activity).map(assetLine),
+    recommended_actions: recommendedActionsFor(activity).map(actionLine),
+  } : stored;
+  return {
+    ...alert, description: noZeroDuration(alert.description) ?? '', explanation: noZeroDuration(alert.explanation),
+    // Stored before the DNS impact stopped claiming a beacon.
+    affected_assets: alert.affected_assets?.map(s => s.replace('Likely infected — beaconing over DNS', 'Possibly infected — unusual DNS lookups')),
+  };
 }
 
 // ── Attack stage map ──────────────────────────────────────────────────────────

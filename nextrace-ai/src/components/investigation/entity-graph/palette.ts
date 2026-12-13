@@ -1,6 +1,7 @@
 // NEXTRACE AI — Entity graph palette. Entity kind sets the body colour; threat sets a separate halo.
 
 import type { EdgeKind, EntityKind, ThreatLevel } from './types.ts';
+import { SYMBOL_COLOR } from '../../../lib/entitySymbols.ts';
 
 export const CANVAS_BG = '#080F1E';
 
@@ -38,7 +39,7 @@ export const EDGE_COLOR: Record<EdgeKind, string> & { suspicious: string; attack
   suspicious: '#f59e0b',
   attack:     '#ef4444', // suspicious ↔ victim (same red as the 2D graph's attack path)
   inferred:   '#38bdf8',
-  predicted:  '#eab308', // = ROLE_STYLE.next.color
+  predicted:  SYMBOL_COLOR.next, // = ROLE_STYLE.next.color
   mitigated:  '#34d399',
   dim:        '#1e293b',
   stale:      '#334155',
@@ -52,8 +53,8 @@ export const EDGE_LABEL: Record<EdgeKind, string> = {
   mitigated: 'Verified mitigation',
 };
 
-/** Forecast roles — same values as ROLE_STYLE in components/prediction/attackRoles.ts (the 2D graph). */
-export const ROLE_COLOR = { suspicious: '#ef4444', victim: '#f97316', next: '#eab308' } as const;
+/** Forecast roles — the shared symbol colours (lib/entitySymbols.ts), as used by ROLE_STYLE. */
+export const ROLE_COLOR = { suspicious: SYMBOL_COLOR.suspicious, victim: SYMBOL_COLOR.victim, next: SYMBOL_COLOR.next } as const;
 export const ROLE_LABEL = { suspicious: 'Suspicious', victim: 'Victim', next: 'Next' } as const;
 
 /** Logical-group zones (address-prefix grouping — not verified subnets). */

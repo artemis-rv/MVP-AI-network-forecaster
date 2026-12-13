@@ -35,7 +35,7 @@ async def live_status(x_client_id: str | None = Header(default=None)) -> dict:
 
 @router.post("/live/start")
 async def live_start(body: LiveStartRequest, x_client_id: str | None = Header(default=None)) -> dict:
-    """Start a live demo session for this client."""
+    """Start a new live run for this client, or resume the stopped (paused) one from where it stopped."""
     cid = _require_client_id(x_client_id)
     if body.mode not in _VALID_MODES:
         raise HTTPException(status_code=422, detail=f"Invalid mode '{body.mode}'. Use: {_VALID_MODES}")
@@ -46,33 +46,46 @@ async def live_start(body: LiveStartRequest, x_client_id: str | None = Header(de
     if entry is None:
         raise HTTPException(status_code=503, detail="Server at session capacity. Try again later.")
 
-    if entry.session.running:
-        return {"message": "Session already running", "status": entry.session.get_status()}
+    session = entry.session
+    if session.running:
+        return {"message": "Session already running", "result": "running", "status": session.get_status()}
 
-    entry.session.start(mode=body.mode, window_seconds=body.window_seconds)
-    return {"message": "Live demo session started", "status": entry.session.get_status()}
+    # A stopped run keeps its traffic mode and window until it is reset.
+    if session.paused and (body.mode != session.mode or body.window_seconds != session.window_seconds):
+        raise HTTPException(
+            status_code=409,
+            detail=(f"A stopped run exists ({session.mode}, {session.window_seconds}s window). "
+                    "Start resumes it with the same settings; reset it to change mode or window."),
+        )
+
+    result = session.start(mode=body.mode, window_seconds=body.window_seconds)
+    message = "Live demo session resumed" if result == "resumed" else "Live demo session started"
+    return {"message": message, "result": result, "status": session.get_status()}
 
 
 @router.post("/live/stop")
 async def live_stop(x_client_id: str | None = Header(default=None)) -> dict:
-    """Stop the current live demo session for this client."""
+    """Stop (pause) the live run for this client. Everything is kept; Start resumes it."""
     cid = _require_client_id(x_client_id)
     entry = await session_manager.get(cid)
-    if entry is None or not entry.session.running:
-        return {"message": "No session is running"}
+    if entry is None:
+        return {"message": "No session is running", "status": None}
+    if not entry.session.running:
+        return {"message": "No session is running", "status": entry.session.get_status()}
 
-    entry.session.stop()
-    return {"message": "Live demo session stopped", "status": entry.session.get_status()}
+    entry.session.pause()
+    return {"message": "Live demo session stopped (paused; Start resumes it)", "status": entry.session.get_status()}
 
 
 @router.post("/live/reset")
 async def live_reset(x_client_id: str | None = Header(default=None)) -> dict:
-    """Reset the live demo session for this client."""
+    """Clear the live run for this client. The next Start begins a new run."""
     cid = _require_client_id(x_client_id)
     entry = await session_manager.get(cid)
     if entry:
-        entry.session.stop()
-    return {"message": "Live demo session reset"}
+        entry.session.reset()
+        return {"message": "Live demo session reset", "status": entry.session.get_status()}
+    return {"message": "Live demo session reset", "status": None}
 
 
 @router.get("/live/summary")

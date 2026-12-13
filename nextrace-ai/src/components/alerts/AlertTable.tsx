@@ -3,6 +3,7 @@ import type { Alert } from '@/types/alert';
 import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { SeverityPill, StatusPill } from './AlertPills';
+import { severityTone, toneColor } from '@/lib/riskTone';
 
 interface AlertTableProps {
   alerts: Alert[];
@@ -124,7 +125,7 @@ export function AlertTable({ alerts, selectedId, onSelect }: AlertTableProps) {
                       : <span className="at-muted">—</span>}
                   </td>
                   <td className="at-num">
-                    <span className="at-strong">{alert.confidence}%</span>
+                    <span className="at-strong" style={{ color: toneColor(severityTone(alert.severity)) }}>{alert.confidence}%</span>
                   </td>
                   <td className="at-num" style={{ fontVariantNumeric: 'tabular-nums' }}>
                     {alert.event_count.toLocaleString()}

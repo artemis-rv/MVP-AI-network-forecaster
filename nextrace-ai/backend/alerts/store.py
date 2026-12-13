@@ -2,7 +2,7 @@
 NEXTRACE AI — Alert Store
 
 In-memory alert store.
-Pre-seeded with demo alerts so /alerts is useful even when no live session is running.
+Empty at start: alerts are the ones the app raises, and they are lost when the server restarts.
 """
 from __future__ import annotations
 

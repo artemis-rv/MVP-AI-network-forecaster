@@ -3,10 +3,9 @@ import { CheckCircle, PlayCircle, RotateCcw, Search, Layers, Copy } from 'lucide
 import { useNavigate } from 'react-router-dom';
 import { useLiveStore } from '@/store/liveStore';
 import { useAppStore } from '@/store/appStore';
-import {
-  affectedAssetsOf, assetLine, recommendedActionsFor, actionLine, explainActivity,
-} from '@/lib/socPlaybook';
+import { alertView, liveActivityOf } from '@/lib/socPlaybook';
 import { SeverityPill, StatusPill } from './AlertPills';
+import { severityTone, toneColor, toneTint } from '@/lib/riskTone';
 
 interface AlertDetailsProps {
   alert: Alert;
@@ -39,8 +38,9 @@ function parseAsset(line: string): { host: string; role?: string; impact?: strin
   return { host: m ? m[1] : head, role: m?.[2], impact: rest.length ? rest.join(' — ') : undefined };
 }
 
-const PRIORITY_PILL: Record<Priority, string> = {
-  IMMEDIATE: 'at-pill--critical', NEXT: 'at-pill--next', 'FOLLOW-UP': 'at-pill--followup',
+// "Immediate" is coloured by the alert's severity, not by the priority itself.
+const PRIORITY_PILL: Record<Exclude<Priority, 'IMMEDIATE'>, string> = {
+  NEXT: 'at-pill--next', 'FOLLOW-UP': 'at-pill--followup',
 };
 
 export function AlertDetails({ alert: stored, onAcknowledge, onResolve, onReopen, onUpdateStatus }: AlertDetailsProps) {
@@ -48,16 +48,8 @@ export function AlertDetails({ alert: stored, onAcknowledge, onResolve, onReopen
   const { addToast } = useAppStore();
   // While the activity behind this alert is still in the current run, show its live state (counts,
   // assets and actions grow with it). Ids restart every run, so older alerts keep their stored snapshot.
-  const activity = useLiveStore(st => {
-    if (!stored.activity_id || !st.runStartedAt || Date.parse(stored.created_at) < st.runStartedAt) return null;
-    return st.activities.find(a => a.id === stored.activity_id) ?? null;
-  });
-  const alert = activity ? {
-    ...stored,
-    explanation: explainActivity(activity),
-    affected_assets: affectedAssetsOf(activity).map(assetLine),
-    recommended_actions: recommendedActionsFor(activity).map(actionLine),
-  } : stored;
+  const activity = useLiveStore(st => liveActivityOf(stored, st.runStartedAt, st.activities));
+  const alert = alertView(stored, activity);
 
   function handleInvestigate() {
     if (!alert.source_ip) return;
@@ -100,7 +92,7 @@ export function AlertDetails({ alert: stored, onAcknowledge, onResolve, onReopen
 
   // The primary block's button advances the real workflow when there is a next step; otherwise it copies the action.
   const primaryButton = alert.status === 'OPEN'
-    ? { label: 'Acknowledge & take ownership', icon: <CheckCircle size={15} />, run: () => onAcknowledge(alert.id) }
+    ? { label: 'Acknowledge alert', icon: <CheckCircle size={15} />, run: () => onAcknowledge(alert.id) }
     : alert.status === 'ACKNOWLEDGED'
       ? { label: 'Start investigation (in progress)', icon: <PlayCircle size={15} />, run: () => onUpdateStatus(alert.id, 'IN_PROGRESS') }
       : null;
@@ -112,6 +104,8 @@ export function AlertDetails({ alert: stored, onAcknowledge, onResolve, onReopen
   // Only one primary button at a time: while the dominant IMMEDIATE block is shown, its button is the
   // primary one and every footer button stays secondary.
   const footerPrimary = primary ? '' : ' at-btn--primary';
+  const tone = severityTone(alert.severity);
+  const severityPill = `at-pill--${alert.severity.toLowerCase()}`;
 
   return (
     <div className="at-det">
@@ -127,15 +121,15 @@ export function AlertDetails({ alert: stored, onAcknowledge, onResolve, onReopen
           <h2 className="at-det__title">{alert.title}</h2>
           {alert.description && <p className="at-det__desc">{alert.description}</p>}
           <div className="at-det__meta">
-            {alert.confidence}% confidence · {alert.event_count.toLocaleString()} events · last seen {formatTime(alert.last_seen)}
+            <strong style={{ color: toneColor(tone) }}>{alert.confidence}% confidence</strong> · {alert.event_count.toLocaleString()} events · last seen {formatTime(alert.last_seen)}
           </div>
         </div>
 
         {/* (a) Primary IMMEDIATE action — dominant */}
         {primary && (
-          <section className="at-primary" aria-label="Primary immediate action">
+          <section className="at-primary" aria-label="Primary immediate action" style={{ '--alert-tone': toneColor(tone), '--alert-tint': toneTint(tone) } as React.CSSProperties}>
             <div className="at-primary__top">
-              <span className="at-pill at-pill--critical">Immediate</span>
+              <span className={`at-pill ${severityPill}`}>Immediate</span>
               <span className="at-primary__kicker">Do this first</span>
             </div>
             <p className="at-primary__action">{primary.action}</p>
@@ -195,7 +189,7 @@ export function AlertDetails({ alert: stored, onAcknowledge, onResolve, onReopen
             <ol className="at-actions">
               {remaining.map((a, i) => (
                 <li key={`${i}-${a.line}`} className={`at-action at-action--${a.priority === 'FOLLOW-UP' ? 'followup' : a.priority.toLowerCase()}`}>
-                  <span className={`at-pill ${PRIORITY_PILL[a.priority]}`}>{a.priority}</span>
+                  <span className={`at-pill ${a.priority === 'IMMEDIATE' ? severityPill : PRIORITY_PILL[a.priority]}`}>{a.priority}</span>
                   <span className="at-action__text">
                     {a.action}
                     {a.rationale && <span className="at-action__why">{a.rationale}</span>}
@@ -225,7 +219,7 @@ export function AlertDetails({ alert: stored, onAcknowledge, onResolve, onReopen
                 <div><dt>Destination IP</dt><dd className="at-mono">{alert.destination_ip || '-'}</dd></div>
                 <div><dt>Protocol</dt><dd>{alert.protocol || '-'}</dd></div>
                 <div><dt>Category</dt><dd>{alert.category.replace(/_/g, ' ')}</dd></div>
-                <div><dt>Confidence</dt><dd>{alert.confidence}%</dd></div>
+                <div><dt>Confidence</dt><dd style={{ color: toneColor(tone) }}>{alert.confidence}%</dd></div>
                 <div>
                   <dt>Events</dt>
                   <dd title={alert.activity_id ? 'Similar packets are grouped into one activity; further packets update this alert instead of creating new ones.' : undefined}>

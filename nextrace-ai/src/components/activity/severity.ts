@@ -1,9 +1,11 @@
 // Severity palette shared by activity components (kept out of .tsx so fast refresh stays intact).
+// Values are CSS variables, so mix them with color-mix() for a lighter shade — never append hex alpha.
 import type { AlertSeverity } from '@/types/alert';
+import { toneColor, toneTint } from '@/lib/riskTone';
 
 export const SEVERITY_STYLE: Record<AlertSeverity, { color: string; bg: string }> = {
-  CRITICAL: { color: '#b91c1c', bg: '#fee2e2' },
-  HIGH:     { color: '#c2410c', bg: '#ffedd5' },
-  MEDIUM:   { color: '#b45309', bg: '#fef3c7' },
-  LOW:      { color: '#047857', bg: '#d1fae5' },
+  CRITICAL: { color: toneColor('critical'), bg: toneTint('critical') },
+  HIGH:     { color: toneColor('high'),     bg: toneTint('high') },
+  MEDIUM:   { color: toneColor('medium'),   bg: toneTint('medium') },
+  LOW:      { color: toneColor('low'),      bg: toneTint('low') },
 };

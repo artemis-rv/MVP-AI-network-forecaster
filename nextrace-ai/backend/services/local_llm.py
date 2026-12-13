@@ -4,11 +4,11 @@ NEXTRACE AI — Local LLM (Ollama) client for the Investigation Assistant
 Runs only on the analyst's own machine. Settings come from the process environment or from the
 gitignored file nextrace-ai/.env.local, so the chosen model never ends up in the repository:
 
-    OLLAMA_MODEL=llama3.2:3b          # required — the assistant stays in rule-based mode without it
+    OLLAMA_MODEL=llama3.2:3b          # required — the assistant says it is unavailable without it
     OLLAMA_URL=http://localhost:11434 # optional
 
 Standard library only (no new dependency); every call is bounded by a timeout and never raises
-past `chat()` — callers fall back to the rule-based assistant on any failure.
+past `chat()` — callers report the model as unavailable on any failure.
 """
 from __future__ import annotations
 
@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 _ENV_FILE = Path(__file__).resolve().parents[2] / ".env.local"
 TIMEOUT_S = 150           # a cold first call loads the model into memory
 MAX_ANSWER_CHARS = 3000
+NUM_CTX = 4096            # context window: prompt and answer together
+ANSWER_TOKENS = 500       # the answer may not grow past this (a small model can repeat itself)
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)   # reasoning models (deepseek-r1) emit this
 
 
@@ -80,7 +82,7 @@ def chat(system: str, messages: list[dict[str, str]]) -> str | None:
         "model": model,
         "stream": False,
         "keep_alive": "15m",
-        "options": {"temperature": 0.2, "num_ctx": 4096},
+        "options": {"temperature": 0.2, "num_ctx": NUM_CTX, "num_predict": ANSWER_TOKENS},
         "messages": [{"role": "system", "content": system}, *messages],
     }).encode("utf-8")
     req = urllib.request.Request(f"{url}/api/chat", data=body, method="POST",

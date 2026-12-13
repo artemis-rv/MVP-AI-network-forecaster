@@ -30,9 +30,11 @@ const MUTED: RGB = [100, 116, 139];
 const BORDER: RGB = [226, 232, 240];
 const PANEL: RGB = [248, 250, 252];
 const SEVERITY: Record<string, RGB> = {
-  CRITICAL: [185, 28, 28], HIGH: [194, 65, 12], MEDIUM: [180, 83, 9], LOW: [4, 120, 87],
+  // The light-theme --risk-* tones of index.css: a PDF page is white.
+  CRITICAL: [185, 28, 28], HIGH: [194, 65, 12], MEDIUM: [180, 83, 9], LOW: [29, 78, 216],
 };
-const PRIORITY: Record<string, RGB> = { Immediate: [185, 28, 28], Next: [180, 83, 9], 'Follow-up': [100, 116, 139] };
+// Action priority is an order of work, not a risk level.
+const PRIORITY: Record<string, RGB> = { Immediate: INK, Next: [71, 85, 105], 'Follow-up': MUTED };
 
 /** Standard PDF fonts only cover Windows-1252; map the few symbols the app uses and drop the rest. */
 const PDF_EXTRA = new Set('—–…·•‘’“”×€');
@@ -236,7 +238,9 @@ function renderKpis(w: PdfWriter, kpis: ReportKpi[]) {
     d.setFont('helvetica', 'bold'); d.setFontSize(6.5); d.setTextColor(...MUTED);
     d.text(pdfText(k.label.toUpperCase()), x + 3, w.y + 5);
     d.setFontSize(11.5);
-    d.setTextColor(...(k.tone === 'critical' ? SEVERITY.CRITICAL : k.tone === 'high' ? SEVERITY.HIGH : BLUE));
+    // A count of zero is not a risk, so it is not painted as one.
+    const toned = k.tone === 'critical' ? SEVERITY.CRITICAL : k.tone === 'high' ? SEVERITY.HIGH : null;
+    d.setTextColor(...(toned ? (Number(k.value) > 0 ? toned : INK) : BLUE));
     d.text(pdfText(k.value), x + 3, w.y + 11);
   });
   w.y += 18;
@@ -253,7 +257,7 @@ function renderStageMap(w: PdfWriter, items: any[]) {
     const x = LEFT + i * (bw + gap);
     const observed = m.status === 'observed';
     const predicted = m.status === 'predicted';
-    const color: RGB = observed ? (SEVERITY[m.severity] ?? BLUE) : predicted ? [217, 119, 6] : BORDER;
+    const color: RGB = observed ? (SEVERITY[m.severity] ?? BLUE) : predicted ? MUTED : BORDER;
     d.setFillColor(...(observed ? color : PANEL)); d.rect(x, w.y, bw, h, 'F');
     d.setDrawColor(...color);
     if (predicted) d.setLineDashPattern([1, 1], 0);
@@ -384,7 +388,7 @@ export function generateSecurityReportPdf(customData?: SecurityReportData | Repo
     if (c.forensic_assessment) w.keyValue('Forensic assessment', String(c.forensic_assessment));
     if (Array.isArray(c.what_to_investigate_next) && c.what_to_investigate_next.length) {
       w.subheading('What to investigate next');
-      c.what_to_investigate_next.forEach((t: string) => w.bullet(t, SEVERITY.HIGH));
+      c.what_to_investigate_next.forEach((t: string) => w.bullet(t));
     }
     const rest = Object.fromEntries(Object.entries(c).filter(([k]) =>
       !['summary', 'overall_severity', 'in_plain_language', 'forensic_assessment', 'what_to_investigate_next'].includes(k)));

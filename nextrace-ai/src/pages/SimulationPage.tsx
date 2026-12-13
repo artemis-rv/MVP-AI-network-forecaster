@@ -4,6 +4,7 @@ import { Play, Pause, SkipForward, SkipBack, RotateCcw, ChevronDown, ChevronRigh
 import { useSimplifiedSimulatorStore, AttackStep, TopologyNode } from '@/store/simplifiedSimulatorStore';
 import { SimplifiedWholeNetworkGraph } from '@/components/simulation/SimplifiedWholeNetworkGraph';
 import { MitreMappingView } from '@/components/simulation/MitreMappingView';
+import { scoreTone, severityTone, toneColor, toneTint, type RiskTone } from '@/lib/riskTone';
 import '@/components/simulation/forecaster.css';
 
 /** The step the decision panel is about: the next predicted one, or the latest confirmed one. */
@@ -251,7 +252,8 @@ function DecisionSupport({
 
   return (
     <>
-      <section className="fs-primary" aria-label="Recommended defensive action">
+      <section className="fs-primary" aria-label="Recommended defensive action"
+        style={{ '--subject-tone': toneColor(scoreTone(subject.priority)), '--subject-tint': toneTint(scoreTone(subject.priority)) } as React.CSSProperties}>
         <div className="fs-primary__top">
           <h2 className="fs-label">Recommended defensive action</h2>
           <p className="fs-primary__context">
@@ -278,12 +280,12 @@ function DecisionSupport({
         </div>
         <div>
           <span className="fs-label">Confidence</span>
-          <span className="fs-metric"><AnimatedNumber value={subject.confidence} /><small>%</small></span>
+          <span className="fs-metric" style={{ color: toneColor(scoreTone(subject.confidence)) }}><AnimatedNumber value={subject.confidence} /><small>%</small></span>
           <span className="fs-meta">Simulated</span>
         </div>
         <div>
           <span className="fs-label">Risk score</span>
-          <span className="fs-metric"><AnimatedNumber value={subject.priority} /><small>/ 100</small></span>
+          <span className="fs-metric" style={{ color: toneColor(scoreTone(subject.priority)) }}><AnimatedNumber value={subject.priority} /><small>/ 100</small></span>
           <span className="fs-meta">Simulated adversary priority</span>
         </div>
         <div>
@@ -310,7 +312,7 @@ function DecisionSupport({
               {latestSource && latestTarget && (
                 <StepFacts reason={latestStep.reason} technique={latestStep.technique} source={latestSource} target={latestTarget} />
               )}
-              <Kv label="Risk score" value={`${latestStep.priority} / 100`} />
+              <Kv label="Risk score" value={`${latestStep.priority} / 100`} tone={scoreTone(latestStep.priority)} />
               <Kv label="Mitigation" value={latestStep.mitigation} />
             </dl>
           </div>
@@ -326,10 +328,10 @@ function StepFacts({ reason, technique, source, target }: { reason: string; tech
       <Kv label="Reason" value={reason} />
       <Kv label="Active attacker compromise" value={`${source.name} (${source.ip})`} />
       <Kv label="Target entity under threat" value={`${target.name} (${target.ip})`} />
-      <Kv label="Asset criticality" value={target.criticality} tone={criticalityTone(target.criticality)} />
-      <Kv label="MITRE attack vector" value={`${technique} (target ports: ${target.ports})`} />
+      <Kv label="Asset criticality" value={target.observedOnly ? NO_RECORD : target.criticality} tone={target.observedOnly ? undefined : criticalityTone(target.criticality)} />
+      <Kv label="MITRE attack vector" value={target.ports ? `${technique} (target ports: ${target.ports})` : technique} />
       <Kv label="Network reachability" value={`Reachable across ${source.zone} to ${target.zone}`} />
-      <Kv label="Vulnerability / exposure" value={target.vulnerabilities[0] ?? 'No CVE recorded'} tone={target.vulnerabilities.length > 0 ? 'critical' : undefined} />
+      <Kv label="Vulnerability / exposure" value={target.vulnerabilities[0] ?? (target.observedOnly ? 'No vulnerability record for this host' : 'No CVE recorded')} tone={target.vulnerabilities.length > 0 ? 'critical' : undefined} />
     </>
   );
 }
@@ -392,9 +394,9 @@ function NodeInspector({ node, compromised, onClose }: { node: TopologyNode; com
             <Kv label="IP address" value={node.ip} />
             <Kv label="Role / category" value={`${node.role} (${node.category})`} />
             <Kv label="Security zone" value={node.zone} />
-            <Kv label="Operating system" value={node.os} />
-            <Kv label="Open listening ports" value={node.ports} />
-            <Kv label="Criticality" value={node.criticality} tone={criticalityTone(node.criticality)} />
+            <Kv label="Operating system" value={node.os || NO_RECORD} />
+            <Kv label={node.observedOnly ? 'Service ports seen in traffic' : 'Open listening ports'} value={node.ports || NO_RECORD} />
+            <Kv label="Criticality" value={node.observedOnly ? NO_RECORD : node.criticality} tone={node.observedOnly ? undefined : criticalityTone(node.criticality)} />
             <Kv label="Compromise status" value={compromised ? 'Compromised by adversary' : 'Normal / monitored'} tone={compromised ? 'critical' : undefined} />
           </dl>
 
@@ -407,7 +409,7 @@ function NodeInspector({ node, compromised, onClose }: { node: TopologyNode; com
                 ))}
               </div>
             ) : (
-              <p className="fs-meta">No high-severity CVEs recorded</p>
+              <p className="fs-meta">{node.observedOnly ? 'No vulnerability record for this host.' : 'No high-severity CVEs recorded'}</p>
             )}
           </div>
         </div>
@@ -467,13 +469,15 @@ function Metric({ label, value, unit }: { label: string; value: number; unit?: s
   );
 }
 
-type Tone = 'critical' | 'high';
-
-function criticalityTone(level: TopologyNode['criticality']): Tone | undefined {
-  return level === 'Critical' ? 'critical' : level === 'High' ? 'high' : undefined;
+// Asset criticality is a level, so it takes the severity colour of the same name.
+function criticalityTone(level: TopologyNode['criticality']): RiskTone {
+  return severityTone(level);
 }
 
-function Kv({ label, value, tone }: { label: string; value: string; tone?: Tone }) {
+// Live hosts have no asset record: their OS, CVEs and criticality are unknown, not guessed.
+const NO_RECORD = 'No record';
+
+function Kv({ label, value, tone }: { label: string; value: string; tone?: RiskTone }) {
   return (
     <div>
       <dt>{label}</dt>

@@ -81,7 +81,7 @@ function ReportRow({ report, onClick }: { report: ReportListItem; onClick: () =>
       <td className="sd-meta sd-num sd-nowrap">{tsShort(report.generated_at)}</td>
       <td>
         <span className="sd-cell-inline">
-          <span className="sd-dot" style={{ '--dot': report.status === 'GENERATED' ? 'var(--sd-low)' : 'var(--sd-medium)' } as React.CSSProperties} />
+          <span className="sd-dot" style={{ '--dot': report.status === 'GENERATED' ? 'var(--sd-ok)' : 'var(--sd-medium)' } as React.CSSProperties} />
           {report.status === 'GENERATED' ? 'Generated' : 'Failed'}
         </span>
       </td>

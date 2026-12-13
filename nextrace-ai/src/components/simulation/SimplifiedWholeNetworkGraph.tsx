@@ -1,3 +1,7 @@
+// NEXTRACE AI — Attack Path Forecaster network graph, drawn like the Attack Prediction entity graph's 2D
+// view: dark canvas, the shared host symbols (lib/entitySymbols.ts), straight links with the same colours,
+// mono labels under each host. The simulator's state is mapped onto those symbols in forecastGraphModel.ts.
+
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import {
   ReactFlow,
@@ -5,107 +9,76 @@ import {
   Controls,
   BaseEdge,
   EdgeText,
-  getSmoothStepPath,
+  Handle,
+  Position,
   type Node,
   type Edge,
   type NodeProps,
   type EdgeProps,
-  Handle,
-  Position,
-  MarkerType,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { ShieldAlert, Server, Laptop, Database, Lock, ShieldCheck } from 'lucide-react';
-import { useSimplifiedSimulatorStore, TopologyNode } from '@/store/simplifiedSimulatorStore';
+import { useSimplifiedSimulatorStore, type TopologyNode } from '@/store/simplifiedSimulatorStore';
+import { ENTITY_SYMBOLS, symbolMix, symbolPath } from '@/lib/entitySymbols';
+import { EntitySymbolGlyph, EntitySymbolIcon } from '@/components/ui/EntitySymbol';
+import { COLORS, DIMMED } from '@/components/investigation/entity-graph/decision';
+import { buildForecastGraph, layoutForecastGraph, type SimGraphLink, type SimGraphNode, type SimLinkKind } from './forecastGraphModel';
 
-type NodeStatus = 'compromised' | 'target' | 'candidate' | 'projected' | 'normal';
-
-const NODE_WIDTH = 224;
-
-// Short viewports get tighter rows and two-line cards (CVE and zone stay in the tooltip and
-// inspector), so the graph stays readable while the defensive action stays above the fold.
-const ROW_GAP_TALL = 110;
-const ROW_GAP_SHORT = 90;
-// Topologies with few tiers have room to spare, so the edge label gets its own gap between rows.
-const ROW_GAP_SPARSE = 160;
-const TALL_QUERY = '(min-height: 960px)';
-
-function subscribeTall(onChange: () => void) {
-  const query = window.matchMedia(TALL_QUERY);
+const REDUCED_QUERY = '(prefers-reduced-motion: reduce)';
+function subscribeReduced(onChange: () => void) {
+  const query = window.matchMedia(REDUCED_QUERY);
   query.addEventListener('change', onChange);
   return () => query.removeEventListener('change', onChange);
 }
-const isTallViewport = () => window.matchMedia(TALL_QUERY).matches;
+const prefersReduced = () => window.matchMedia(REDUCED_QUERY).matches;
 
-// Fixed top-to-bottom tiers for the default enterprise topology: [x, row].
-const FIXED_POSITIONS: Record<string, [number, number]> = {
-  '198.51.100.44': [240, 0],  // Attacker
-  '10.0.0.1':      [240, 1],  // Gateway
-  '10.0.1.10':     [240, 2],  // DMZ Web App
-  '10.0.2.15':     [0, 3],    // App Core Server
-  '10.0.2.60':     [480, 3],  // HR Workstation
-  '10.0.2.55':     [240, 4],  // Admin Workstation
-  '10.0.3.20':     [0, 5],    // Production SQL Database
-  '10.0.3.5':      [480, 5],  // Domain Controller
+/** Clickable box around a symbol; the symbol, its rings, tag and labels overflow it. */
+const BOX = 56;
+
+interface LinkLook { color: string; width: number; opacity: number; dash?: string; arrow: boolean; glow: boolean }
+
+/** Link styles, the same as the entity graph's (decision.ts viewStyle) where the two share a meaning. */
+const LINK_LOOK: Record<SimLinkKind, LinkLook> = {
+  attackLatest: { color: COLORS.suspicious, width: 2.5, opacity: 1, arrow: true, glow: false },
+  attack:       { color: COLORS.suspicious, width: 2, opacity: 0.7, arrow: true, glow: false },
+  next:         { color: COLORS.next, width: 3, opacity: 1, arrow: true, glow: true },
+  afterNext:    { color: COLORS.next, width: 1.75, opacity: 0.55, dash: '6 5', arrow: true, glow: false },
+  candidate:    { color: COLORS.neutral, width: 1.25, opacity: 0.55, dash: '5 5', arrow: true, glow: false },
+  projected:    { color: COLORS.next, width: 1.25, opacity: 0.35, dash: '2 5', arrow: true, glow: false },
+  baseline:     { color: COLORS.neutral, width: 1, opacity: 0.3, arrow: false, glow: false },
 };
 
-const CATEGORY_TIER: Record<string, number> = {
-  suspicious: 0, external: 0, gateway: 1, server: 2, workstation: 3, internal: 3, database: 4,
+const textHalo = `0 0 3px ${COLORS.bg}, 0 0 2px ${COLORS.bg}, 0 0 1px ${COLORS.bg}`;
+
+type HostData = {
+  host: SimGraphNode;
+  selected: boolean;
+  dimmed: boolean;
+  running: boolean;
+  reduced: boolean;
+  /** Changes with every step, so a newly attacked host pulses once. */
+  step: number;
+  onClick: (n: TopologyNode) => void;
 };
 
-/** Tiered layout for live topologies that do not match the default one. */
-function layoutByCategory(nodes: TopologyNode[], rowGap: number) {
-  const tiers: TopologyNode[][] = [[], [], [], [], []];
-  nodes.forEach(n => tiers[CATEGORY_TIER[n.category] ?? 3].push(n));
-
-  const positions = new Map<string, { x: number; y: number }>();
-  const perRow = 4;
-  let row = 0;
-  tiers.forEach(tier => {
-    for (let i = 0; i < tier.length; i += perRow) {
-      const slice = tier.slice(i, i + perRow);
-      const offset = ((perRow - slice.length) * (NODE_WIDTH + 24)) / 2;
-      slice.forEach((n, col) => positions.set(n.id, { x: offset + col * (NODE_WIDTH + 24), y: row * rowGap }));
-      row += 1;
-    }
-  });
-  return positions;
-}
-
-function NodeIcon({ node }: { node: TopologyNode }) {
-  const props = { size: 15, 'aria-hidden': true } as const;
-  if (node.category === 'suspicious') return <ShieldAlert {...props} />;
-  if (node.category === 'gateway') return <ShieldCheck {...props} />;
-  if (node.category === 'database') return <Database {...props} />;
-  if (node.role.includes('Domain Controller') || node.ports.includes('88')) return <Lock {...props} />;
-  if (node.category === 'server') return <Server {...props} />;
-  return <Laptop {...props} />;
-}
-
-function EnterpriseNodeComponent({ data }: NodeProps) {
-  const node = data.node as TopologyNode;
-  const status = data.status as NodeStatus;
-  const isSelected = !!data.isSelected;
-  const isSource = node.category === 'suspicious';
-  const open = () => (data.onClick as (n: TopologyNode) => void)(node);
-
-  let badge: { label: string; tone: string };
-  if (status === 'target') badge = { label: 'Active target', tone: 'critical' };
-  else if (status === 'compromised') {
-    badge = isSource ? { label: 'Threat source', tone: 'solid' } : { label: 'Compromised', tone: 'critical' };
-  } else if (status === 'candidate') badge = { label: 'Next predicted', tone: 'open' };
-  else if (status === 'projected') badge = { label: String(data.projectedTag || 'Projected'), tone: 'future' };
-  else badge = { label: isSource ? 'Suspicious' : node.criticality || node.role, tone: 'outline' };
-
-  const cve = node.vulnerabilities[0]?.split(' ')[0];
-  const meta = [cve, node.zone].filter(Boolean).join(' · ');
+function HostNode({ data }: NodeProps) {
+  const { host, selected, dimmed, running, reduced, step, onClick } = data as unknown as HostData;
+  const { node, role, kind, shape, radius: r, extent, roleText } = host;
+  const sym = ENTITY_SYMBOLS[kind];
+  const ringed = (sym.halo || sym.dashedRing) && role !== 'compromised';
+  const outer = ringed ? extent * 1.45 : extent;
+  const open = () => onClick(node);
+  const opacity = dimmed ? DIMMED : role === 'afterNext' ? 0.85 : role || selected ? 1 : 0.8;
+  const roleColour = role && role !== 'projected' ? sym.color : null;
+  const ipColour = role === 'next' ? COLORS.next : COLORS.text;
+  const name = node.name.length > 26 ? `${node.name.slice(0, 25)}…` : node.name;
 
   return (
     <div
-      className={`fs-node fs-node--${status}${isSource ? ' fs-node--source' : ''}${isSelected ? ' fs-node--selected' : ''}`}
+      className={`fs-host${selected ? ' fs-host--selected' : ''}`}
+      style={{ width: BOX, height: BOX, opacity }}
       role="button"
       tabIndex={0}
-      aria-label={`${node.name}, ${node.ip}, ${badge.label}. Open entity profile`}
+      aria-label={`${node.name}, ${node.ip}, ${roleText ?? (host.scope === 'external' ? 'External host' : 'Internal host')}. Open entity profile`}
       title={`${node.name}\n${node.role}\n${node.zone}${node.vulnerabilities[0] ? `\n${node.vulnerabilities[0]}` : ''}`}
       onClick={open}
       onKeyDown={e => {
@@ -115,76 +88,140 @@ function EnterpriseNodeComponent({ data }: NodeProps) {
         }
       }}
     >
-      <Handle id="t-top" type="target" position={Position.Top} />
-      <Handle id="t-left" type="target" position={Position.Left} />
-      <Handle id="t-right" type="target" position={Position.Right} />
-      <Handle id="t-bottom" type="target" position={Position.Bottom} />
-
-      {status === 'candidate' && <span className="fs-node__pulse" aria-hidden="true" />}
-
-      <div className="fs-node__line">
-        <NodeIcon node={node} />
-        <span className="fs-item-title fs-node__name">{node.name}</span>
+      <Handle id="c" type="target" position={Position.Top} className="fs-host__handle" />
+      <Handle id="c" type="source" position={Position.Top} className="fs-host__handle" />
+      <svg className="fs-host__symbol" width={BOX} height={BOX} viewBox={`${-BOX / 2} ${-BOX / 2} ${BOX} ${BOX}`} aria-hidden="true">
+        {role === 'next' && (
+          // The predicted host's glow, breathing while the simulation runs (entity graph: 0.2 to 0.35).
+          <circle r={extent * 1.62} fill="none" stroke={sym.color} strokeWidth={extent * 0.85}
+            className={running && !reduced ? 'fs-host__breathe' : undefined} opacity={0.22} />
+        )}
+        {(role === 'victim' || role === 'next') && !reduced && (
+          <circle key={`pulse-${step}`} r={extent * 1.4} fill="none" stroke={sym.color} strokeWidth={2} className="fs-host__pulse" />
+        )}
+        {role === 'compromised' ? (
+          // Attacked earlier in the chain: the victim's orange, without the glow ring of the current victim.
+          <g>
+            {selected && <circle r={extent * 1.45} fill="none" stroke={COLORS.path} strokeWidth={2} />}
+            <path d={symbolPath(shape, r)} fill={COLORS.bg} />
+            <path d={symbolPath(shape, r)} fill={sym.color} fillOpacity={0.45} stroke={sym.color} strokeWidth={2} strokeLinejoin="round" />
+          </g>
+        ) : (
+          <EntitySymbolGlyph kind={kind} r={r} shape={shape} selected={selected} showTag background={COLORS.bg} />
+        )}
+      </svg>
+      <div className="fs-host__label" style={{ top: `calc(50% + ${outer + 5}px)`, textShadow: textHalo }}>
+        <span className="fs-host__ip" style={{ color: ipColour, fontWeight: role ? 700 : 500, fontSize: role === 'next' ? 12.5 : 11.5 }}>{node.ip}</span>
+        {roleText && (
+          <span className="fs-host__role" style={{ color: roleColour ?? COLORS.textMuted }}>{roleText}</span>
+        )}
+        <span className="fs-host__name" style={{ color: COLORS.textMuted }}>{name}</span>
       </div>
-      <div className="fs-node__line">
-        <span className={`fs-badge fs-badge--${badge.tone}`}>{badge.label}</span>
-        <span className="fs-mono fs-node__ip">{node.ip}</span>
-      </div>
-      {!!data.showMeta && <div className="fs-node__meta">{meta}</div>}
-
-      <Handle id="s-top" type="source" position={Position.Top} />
-      <Handle id="s-left" type="source" position={Position.Left} />
-      <Handle id="s-right" type="source" position={Position.Right} />
-      <Handle id="s-bottom" type="source" position={Position.Bottom} />
     </div>
   );
 }
 
-/** Smooth-step edge that can carry the thin "forecast in progress" highlight. */
-function ForecastEdge({
-  id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition,
-  style, markerEnd, label, labelStyle, labelBgStyle, data,
-}: EdgeProps) {
-  // The offset is small so the path does not double back across the short gap between rows.
-  const [path, labelX, labelY] = getSmoothStepPath({
-    sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, offset: 10,
-  });
-  // The label is drawn after the highlight so the moving line never strikes through it.
+type LinkData = {
+  link: SimGraphLink;
+  fromExtent: number;
+  toExtent: number;
+  dimmed: boolean;
+  running: boolean;
+  reduced: boolean;
+  showLabel: boolean;
+  step: number;
+};
+
+/** Straight link between two symbol centres, trimmed to the symbols, with its own arrowhead. */
+function SimLink({ id, sourceX, sourceY, targetX, targetY, data }: EdgeProps) {
+  const { link, fromExtent, toExtent, dimmed, running, reduced, showLabel, step } = data as unknown as LinkData;
+  const look = LINK_LOOK[link.kind];
+  const dx = targetX - sourceX;
+  const dy = targetY - sourceY;
+  const distance = Math.hypot(dx, dy);
+  const startGap = fromExtent * 1.35 + 3;
+  const endGap = toExtent * 1.35 + 6;
+  const length = distance - startGap - endGap;
+  if (!(length > 4)) return null;
+  const ux = dx / distance;
+  const uy = dy / distance;
+  const x1 = sourceX + ux * startGap;
+  const y1 = sourceY + uy * startGap;
+  const x2 = targetX - ux * endGap;
+  const y2 = targetY - uy * endGap;
+  const head = look.arrow ? (link.kind === 'next' ? 13 : 8) : 0;
+  const half = link.kind === 'next' ? 6 : 3.6;
+  const sx = x2 - ux * head;
+  const sy = y2 - uy * head;
+  const shaft = `M${x1} ${y1}L${sx} ${sy}`;
+  const opacity = dimmed ? Math.min(look.opacity, DIMMED) : look.opacity;
+  const animate = running && !reduced;
+
   return (
     <>
-      <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />
-      {data?.highlight ? <path d={path} pathLength={1} className="fs-edge-draw" /> : null}
-      {label ? (
+      {look.glow && !dimmed && [{ w: 13, o: 0.09 }, { w: 7.5, o: 0.18 }].map(g => (
+        <path key={g.w} d={shaft} fill="none" stroke={look.color} strokeWidth={g.w} strokeOpacity={g.o} strokeLinecap="round" />
+      ))}
+      <BaseEdge
+        id={id}
+        path={shaft}
+        interactionWidth={14}
+        style={{ stroke: look.color, strokeWidth: look.width, strokeOpacity: opacity, strokeDasharray: look.dash, strokeLinecap: 'round' }}
+      />
+      {link.kind === 'attackLatest' && !reduced && (
+        // The newest confirmed step traces itself in when the simulation takes it.
+        <path key={`trace-${step}`} d={shaft} pathLength={1} className="fs-link-trace" stroke={look.color} strokeWidth={look.width + 1} />
+      )}
+      {link.kind === 'next' && animate && !dimmed && (
+        <>
+          <path d={shaft} className="fs-link-flow" stroke={COLORS.bg} strokeWidth={1.5} />
+          <circle r={4} fill={look.color}>
+            <animateMotion dur="1.6s" repeatCount="indefinite" path={shaft} />
+          </circle>
+        </>
+      )}
+      {look.arrow && (
+        <polygon
+          points={`${x2},${y2} ${sx - uy * half},${sy + ux * half} ${sx + uy * half},${sy - ux * half}`}
+          fill={look.color}
+          fillOpacity={opacity}
+        />
+      )}
+      {showLabel && (
         <EdgeText
-          x={labelX}
-          y={labelY}
-          label={label}
-          labelStyle={labelStyle}
-          labelBgStyle={labelBgStyle}
+          x={(x1 + x2) / 2}
+          y={(y1 + y2) / 2}
+          label={link.label}
+          labelStyle={{ fill: link.kind === 'next' ? COLORS.next : COLORS.text, fontWeight: 600, fontSize: 11 }}
+          labelBgStyle={{ fill: COLORS.bg, stroke: symbolMix(look.color, 80), strokeWidth: 1 }}
           labelBgPadding={[6, 3]}
           labelBgBorderRadius={4}
         />
-      ) : null}
+      )}
     </>
   );
 }
 
-const nodeTypes = { enterprise: EnterpriseNodeComponent };
-const edgeTypes = { forecast: ForecastEdge };
-// The zoom floor keeps card text readable; a narrow or short canvas is panned instead.
-const fitViewOptions = { padding: 0.02, minZoom: 0.8, maxZoom: 1.1 };
+const nodeTypes = { host: HostNode };
+const edgeTypes = { sim: SimLink };
+const fitViewOptions = { padding: 0.14, minZoom: 0.5, maxZoom: 1.2 };
+const NODE_ORIGIN: [number, number] = [0.5, 0.5];
 
-/** Pick the handle pair that matches the relative position of the two cards. */
-function handlesFor(from?: { x: number; y: number }, to?: { x: number; y: number }) {
-  if (!from || !to) return { sourceHandle: 's-bottom', targetHandle: 't-top' };
-  if (Math.abs(to.y - from.y) < 40) {
-    return to.x >= from.x
-      ? { sourceHandle: 's-right', targetHandle: 't-left' }
-      : { sourceHandle: 's-left', targetHandle: 't-right' };
-  }
-  return to.y > from.y
-    ? { sourceHandle: 's-bottom', targetHandle: 't-top' }
-    : { sourceHandle: 's-top', targetHandle: 't-bottom' };
+/** Small icon of an earlier compromised host for the legend (no shared kind: the victim colour without the glow). */
+const LEGEND_TEXT: Partial<Record<string, string>> = {
+  suspicious: 'Suspicious (attacker)',
+  victim: 'Victim (attacked now)',
+  next: 'Next target',
+};
+
+function LineSwatch({ kind }: { kind: SimLinkKind }) {
+  const look = LINK_LOOK[kind];
+  return (
+    <svg width={24} height={8} viewBox="0 0 24 8" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <line x1={1} y1={4} x2={23} y2={4} stroke={look.color} strokeOpacity={Math.max(0.5, look.opacity)}
+        strokeWidth={Math.max(2, look.width)} strokeDasharray={look.dash} strokeLinecap="round" />
+    </svg>
+  );
 }
 
 export function SimplifiedWholeNetworkGraph({
@@ -195,188 +232,128 @@ export function SimplifiedWholeNetworkGraph({
   selectedId?: string | null;
 }) {
   const {
-    status: simStatus,
+    status,
     compromisedNodes,
     attackChain,
     candidateEdges,
     projectedPlan,
     snapshotNodes,
     snapshotEdges,
-    currentStep
+    snapshotTime,
+    currentStep,
   } = useSimplifiedSimulatorStore();
-  const tall = useSyncExternalStore(subscribeTall, isTallViewport);
+  const reduced = useSyncExternalStore(subscribeReduced, prefersReduced);
   const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
+  const [hoveredNode, setHoveredNode] = useState<string | null>(null);
+  const running = status === 'running';
 
-  // A completed run has no next step, even if paths remain beyond the K horizon.
-  const openCandidates = useMemo(
-    () => (simStatus === 'completed' ? [] : candidateEdges),
-    [simStatus, candidateEdges],
-  );
-  const activeTargetId = attackChain.length > 0 ? attackChain[attackChain.length - 1].targetId : null;
-  const bestCandidate = openCandidates.length > 0 ? openCandidates[0] : null;
-  const bestCandidateTarget = bestCandidate?.target ?? null;
+  const graph = useMemo(() => buildForecastGraph({
+    status, nodes: snapshotNodes, edges: snapshotEdges, compromised: compromisedNodes,
+    attackChain, candidateEdges, projectedPlan,
+  }), [status, snapshotNodes, snapshotEdges, compromisedNodes, attackChain, candidateEdges, projectedPlan]);
 
-  const positions = useMemo(() => {
-    const fewTiers = new Set(snapshotNodes.map(n => CATEGORY_TIER[n.category] ?? 3)).size <= 3;
-    const rowGap = fewTiers ? ROW_GAP_SPARSE : tall ? ROW_GAP_TALL : ROW_GAP_SHORT;
-    const allKnown = snapshotNodes.every(n => FIXED_POSITIONS[n.ip]);
-    if (!allKnown) return layoutByCategory(snapshotNodes, rowGap);
-    return new Map(snapshotNodes.map(n => {
-      const [x, row] = FIXED_POSITIONS[n.ip];
-      return [n.id, { x, y: row * rowGap }];
-    }));
-  }, [snapshotNodes, tall]);
+  const positions = useMemo(() => layoutForecastGraph(snapshotNodes), [snapshotNodes]);
+  const byId = useMemo(() => new Map(graph.nodes.map(n => [n.id, n])), [graph.nodes]);
 
-  const nodes: Node[] = useMemo(() => {
-    return snapshotNodes.map((node) => {
-      let status: NodeStatus = 'normal';
-      let projectedTag = '';
+  // Hovering a host keeps it and its direct links bright, as in the entity graph.
+  const near = useMemo(() => {
+    if (!hoveredNode) return null;
+    const out = new Set([hoveredNode]);
+    for (const l of graph.links) {
+      if (l.source === hoveredNode) out.add(l.target);
+      if (l.target === hoveredNode) out.add(l.source);
+    }
+    return out;
+  }, [hoveredNode, graph.links]);
 
-      if (node.id === activeTargetId && currentStep > 0) {
-        status = 'target';
-      } else if (compromisedNodes.has(node.id)) {
-        status = 'compromised';
-      } else if (node.id === bestCandidateTarget) {
-        status = 'candidate';
-      } else {
-        // Check if node is part of future projected plan
-        const futureStep = projectedPlan.find(p => p.targetId === node.id && p.status === 'projected');
-        if (futureStep) {
-          status = 'projected';
-          projectedTag = `Projected K+${futureStep.step}`;
-        }
-      }
-
-      return {
-        id: node.id,
-        type: 'enterprise',
-        position: positions.get(node.id) ?? { x: 0, y: 0 },
-        // Cards sit above every link, so a highlighted path never runs across a host's text
-        zIndex: 5,
-        ariaRole: 'group' as const,
-        focusable: false,
-        data: {
-          node,
-          status,
-          projectedTag,
-          showMeta: tall,
-          isSelected: node.id === selectedId,
-          onClick: onNodeClick
-        },
-      };
-    });
-  }, [snapshotNodes, positions, compromisedNodes, activeTargetId, bestCandidateTarget, projectedPlan, currentStep, selectedId, onNodeClick, tall]);
+  const nodes: Node[] = useMemo(() => graph.nodes.map(host => ({
+    id: host.id,
+    type: 'host',
+    position: positions.get(host.id) ?? { x: 0, y: 0 },
+    // Hosts with a role sit above the others, so their rings and labels are never covered.
+    zIndex: host.role && host.role !== 'projected' ? 6 : 5,
+    ariaRole: 'group' as const,
+    focusable: false,
+    data: {
+      host,
+      selected: host.id === selectedId,
+      dimmed: !!near && !near.has(host.id),
+      running,
+      reduced,
+      step: currentStep,
+      onClick: onNodeClick,
+    } satisfies HostData,
+  })), [graph.nodes, positions, selectedId, near, running, reduced, currentStep, onNodeClick]);
 
   const edges: Edge[] = useMemo(() => {
-    const samePair = (a: string, b: string, c: string, d: string) => (a === c && b === d) || (a === d && b === c);
+    // Links stay below the hosts (z 5 and 6), so a highlighted link never runs across a host's label.
+    const rank: Record<SimLinkKind, number> = { baseline: 0, candidate: 1, projected: 1, afterNext: 2, attack: 2, attackLatest: 3, next: 4 };
+    return graph.links.map(link => ({
+      id: link.id,
+      source: link.source,
+      target: link.target,
+      sourceHandle: 'c',
+      targetHandle: 'c',
+      type: 'sim',
+      zIndex: link.id === hoveredEdge ? 4 : rank[link.kind],
+      selectable: false,
+      data: {
+        link,
+        fromExtent: byId.get(link.source)?.extent ?? 12,
+        toExtent: byId.get(link.target)?.extent ?? 12,
+        dimmed: !!hoveredNode && link.source !== hoveredNode && link.target !== hoveredNode,
+        running,
+        reduced,
+        // Only the next step is labelled, so labels never stack; every other link shows its label on hover.
+        showLabel: link.kind === 'next' || link.id === hoveredEdge,
+        step: currentStep,
+      } satisfies LinkData,
+    }));
+  }, [graph.links, byId, hoveredNode, hoveredEdge, running, reduced, currentStep]);
 
-    return snapshotEdges.map(edge => {
-      // Chain steps are confirmed, and so is an observed attack link between compromised assets
-      // (the step-0 entry skips the gateway, so it matches no single link).
-      const step = attackChain.find(s => samePair(s.sourceId, s.targetId, edge.source, edge.target));
-      const observed = edge.isObservedAttack && compromisedNodes.has(edge.source) && compromisedNodes.has(edge.target);
-      const confirmed = step ?? (observed ? { sourceId: edge.source, targetId: edge.target } : undefined);
-      const candidate = openCandidates.find(c => samePair(c.source, c.target, edge.source, edge.target));
-      const projected = !confirmed && !candidate
-        ? projectedPlan.find(p => p.status === 'projected' && samePair(p.sourceId, p.targetId, edge.source, edge.target))
-        : undefined;
-      const isActiveForecast = !confirmed && !!candidate && !!bestCandidate &&
-        samePair(bestCandidate.source, bestCandidate.target, edge.source, edge.target);
-
-      // Attack edges point the way the attack moves, which can be against the link direction.
-      let source = edge.source;
-      let target = edge.target;
-      if (confirmed) { source = confirmed.sourceId; target = confirmed.targetId; }
-      else if (candidate) { source = candidate.source; target = candidate.target; }
-      else if (projected) { source = projected.sourceId; target = projected.targetId; }
-
-      let color = 'var(--fs-baseline)';
-      let width = 1.5;
-      let strokeDasharray: string | undefined;
-      let label = edge.protocol;
-      let labelFill = 'var(--fs-text-secondary)';
-      let labelBorder = 'var(--fs-border-subtle)';
-      let zIndex = 0;
-
-      if (confirmed) {
-        color = 'var(--fs-critical)';
-        width = 3.5;
-        label = `Compromised (${edge.protocol})`;
-        labelFill = 'var(--fs-text-primary)';
-        labelBorder = color;
-        zIndex = 2;
-      } else if (candidate) {
-        color = 'var(--fs-open)';
-        width = isActiveForecast ? 3 : 1.75;
-        strokeDasharray = '8 5';
-        label = `${isActiveForecast ? 'Next step' : 'Candidate'}: ${candidate.techniqueId} · risk ${candidate.priority}`;
-        labelFill = 'var(--fs-text-primary)';
-        labelBorder = color;
-        zIndex = isActiveForecast ? 3 : 1;
-      } else if (projected) {
-        color = 'var(--fs-future)';
-        width = 2;
-        strokeDasharray = '3 5';
-        label = 'Projected vector';
-        labelFill = 'var(--fs-text-primary)';
-        labelBorder = color;
-      }
-
-      return {
-        id: edge.id,
-        source,
-        target,
-        ...handlesFor(positions.get(source), positions.get(target)),
-        type: 'forecast',
-        zIndex,
-        data: { highlight: isActiveForecast && simStatus === 'running', primary: isActiveForecast },
-        style: { stroke: color, strokeWidth: width, strokeDasharray },
-        markerEnd: confirmed || candidate
-          ? { type: MarkerType.ArrowClosed, color, width: 14, height: 14, markerUnits: 'userSpaceOnUse' }
-          : undefined,
-        label,
-        labelStyle: { fill: labelFill, fontWeight: 550, fontSize: 11.5 },
-        labelBgStyle: { fill: 'var(--fs-bg-card)', stroke: labelBorder, strokeWidth: 1 },
-      };
-    });
-  }, [snapshotEdges, positions, compromisedNodes, attackChain, openCandidates, bestCandidate, projectedPlan, simStatus]);
-
-  // Only the next step is labelled, so labels never stack on each other or on the cards.
-  // Every other link shows its label on hover; the legend explains the line styles.
-  const labelledEdges = useMemo(
-    () => edges.map(e => (
-      e.data?.primary || e.id === hoveredEdge ? { ...e, zIndex: e.id === hoveredEdge ? 4 : e.zIndex } : { ...e, label: undefined }
-    )),
-    [edges, hoveredEdge],
-  );
+  const linkKinds = useMemo(() => new Set(graph.links.map(l => (l.kind === 'attackLatest' ? 'attack' : l.kind))), [graph.links]);
 
   return (
     <section className="fs-card fs-graph" aria-label="Network topology">
-      <ul className="fs-legend fs-meta">
-        <li><span className="fs-swatch fs-swatch--confirmed" />Confirmed</li>
-        <li><span className="fs-swatch fs-swatch--candidate" />Candidate next step</li>
-        <li><span className="fs-swatch fs-swatch--projected" />Projected</li>
-        <li><span className="fs-swatch fs-swatch--baseline" />Baseline</li>
+      <ul className="fs-legend fs-meta" aria-label="Legend">
+        {graph.kinds.map(k => (
+          <li key={k}><EntitySymbolIcon kind={k} />{LEGEND_TEXT[k] ?? ENTITY_SYMBOLS[k].label}</li>
+        ))}
+        {graph.hasCompromised && <li><EntitySymbolIcon kind="compromised" />{ENTITY_SYMBOLS.compromised.label}</li>}
+        {linkKinds.has('attack') && <li><LineSwatch kind="attack" />Attack step</li>}
+        {linkKinds.has('next') && <li><LineSwatch kind="next" />Next step</li>}
+        {linkKinds.has('afterNext') && <li><LineSwatch kind="afterNext" />Then</li>}
+        {linkKinds.has('candidate') && <li><LineSwatch kind="candidate" />Other candidate</li>}
+        {linkKinds.has('projected') && <li><LineSwatch kind="projected" />Projected</li>}
       </ul>
-      <div className="fs-graph__canvas">
-        <ReactFlow
-          key={tall ? 'tall' : 'short'}
-          nodes={nodes}
-          edges={labelledEdges}
-          onEdgeMouseEnter={(_, edge) => setHoveredEdge(edge.id)}
-          onEdgeMouseLeave={() => setHoveredEdge(null)}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          fitView
-          fitViewOptions={fitViewOptions}
-          minZoom={0.3}
-          proOptions={{ hideAttribution: true }}
-          nodesDraggable={true}
-          elementsSelectable={true}
-        >
-          <Background gap={20} size={1} color="var(--fs-border-strong)" />
-          <Controls showInteractive={false} position="bottom-right" fitViewOptions={fitViewOptions} />
-        </ReactFlow>
+      <div className="fs-graph__canvas" style={{ background: COLORS.bg }}>
+        {graph.nodes.length === 0 ? (
+          <p className="fs-graph__empty" style={{ color: COLORS.textMuted }}>No network snapshot yet. Start the simulation to capture one.</p>
+        ) : (
+          <ReactFlow
+            key={snapshotTime ?? 'none'}
+            nodes={nodes}
+            edges={edges}
+            nodeOrigin={NODE_ORIGIN}
+            onEdgeMouseEnter={(_, edge) => setHoveredEdge(edge.id)}
+            onEdgeMouseLeave={() => setHoveredEdge(null)}
+            onNodeMouseEnter={(_, node) => setHoveredNode(node.id)}
+            onNodeMouseLeave={() => setHoveredNode(null)}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            fitView
+            fitViewOptions={fitViewOptions}
+            minZoom={0.3}
+            proOptions={{ hideAttribution: true }}
+            nodesDraggable={true}
+            nodesConnectable={false}
+            elementsSelectable={false}
+            style={{ background: COLORS.bg }}
+          >
+            <Background gap={24} size={1} color={`${COLORS.neutral}38`} />
+            <Controls showInteractive={false} position="bottom-right" fitViewOptions={fitViewOptions} />
+          </ReactFlow>
+        )}
       </div>
     </section>
   );

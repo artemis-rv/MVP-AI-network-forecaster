@@ -116,6 +116,10 @@ export interface AdapterRoles {
   suspicious?: string | null;
   victim?: string | null;
   next?: string | null;
+  /** Host the attack would reach after `next` (lib/attackProgression.ts). Drawn by the decision graph only. */
+  afterNext?: string | null;
+  /** Earlier victims of this incident, drawn as compromised (orange, no glow) by the decision graph. */
+  compromised?: readonly string[] | null;
 }
 
 export interface AdapterInput {

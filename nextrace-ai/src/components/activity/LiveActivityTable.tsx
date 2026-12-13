@@ -50,11 +50,15 @@ function portList(a: GroupedActivity): string {
 const endpoint = (ip: string, port?: number) => (port ? `${ip}:${port}` : ip);
 
 export function LiveActivityTable({
-  activities, running, onSelect, highlight, emptyTitle, emptyBody,
+  activities, running, paused = false, pausedAt, onSelect, highlight, emptyTitle, emptyBody,
 }: {
   activities: GroupedActivity[];
   /** False once the session is stopped: nothing is ongoing then, however recent its last packet. */
   running: boolean;
+  /** Stopped with Stop and resumable: open activities read "Paused", not "Ended" (Start continues them). */
+  paused?: boolean;
+  /** When the run was paused (ms): an activity still open at that moment reads "Paused". */
+  pausedAt?: number;
   onSelect: (a: GroupedActivity) => void;
   /** Deep-linked activity: scrolled into view and briefly highlighted. */
   highlight: { id: string; key: string | number } | null;
@@ -179,7 +183,7 @@ export function LiveActivityTable({
                     </button>
                   </td>
                   <td><span className={`lm-badge lm-badge--${a.severity.toLowerCase()}`}>{SEVERITY_LABEL[a.severity]}</span></td>
-                  <td><span className="lm-confidence">{a.confidence}%</span></td>
+                  <td><span className={`lm-confidence lm-confidence--${a.severity.toLowerCase()}`}>{a.confidence}%</span></td>
                   <td>
                     {/* The click bubbles to the row, which opens the activity. */}
                     <button type="button" className="lm-name lm-ellipsis" title={`Open ${a.label} in Attack Prediction`}>{a.label}</button>
@@ -187,7 +191,7 @@ export function LiveActivityTable({
                   </td>
                   <td>
                     <span className="lm-sub lm-ellipsis">{clock(a.firstSeen)}</span>
-                    <span className="lm-sub lm-ellipsis">{running && isActivityActive(a) ? 'Ongoing' : 'Ended'}</span>
+                    <span className="lm-sub lm-ellipsis">{running && isActivityActive(a) ? 'Ongoing' : paused && isActivityActive(a, pausedAt) ? 'Paused' : 'Ended'}</span>
                   </td>
                 </tr>
                 {open && expanded && (

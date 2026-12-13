@@ -56,6 +56,14 @@ export interface SessionStatus {
   window_seconds: number;
   active_entities: string[];
   replay?: ReplayStatus | null;
+  /** Stop pauses the run (all state kept on the server); Start resumes it. Only Reset clears it. */
+  paused?: boolean;
+  /** When the run was paused (ISO), null while running. */
+  paused_at?: string | null;
+  /** Total paused time of this run; elapsed traffic time leaves it out. */
+  paused_total_seconds?: number;
+  /** Traffic time of the run so far, excluding paused gaps (at the time of this status). */
+  active_seconds?: number;
 }
 
 export interface ReplayFinding {
@@ -82,7 +90,7 @@ export interface ReplayStatus {
   summary: string;
   source_url: string;
   credit: string;
-  state: 'preparing' | 'playing' | 'complete' | 'error';
+  state: 'preparing' | 'playing' | 'paused' | 'complete' | 'error';
   error: string | null;
   elapsed: number;
   duration: number | null;

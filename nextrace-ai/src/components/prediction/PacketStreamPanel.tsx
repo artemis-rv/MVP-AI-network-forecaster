@@ -7,6 +7,7 @@ import { X } from 'lucide-react';
 import type { PacketEvent } from '@/types/live';
 import type { GroupedActivity } from '@/lib/activityGrouping';
 import { activityPortLabel, packetMatchesActivity } from './attackRoles';
+import { severityTone, toneColor, toneMix } from '@/lib/riskTone';
 
 type Row = PacketEvent & { id?: string; matched: boolean; host: boolean; fromSamples?: boolean };
 
@@ -58,6 +59,8 @@ export function PacketStreamPanel({ events, entityIp, activity, allActivities, o
   }, [activity?.id, entityIp]); // eslint-disable-line react-hooks/exhaustive-deps
 
   let firstMatchAssigned = false;
+  // Highlighted packets take the severity of the chosen activity.
+  const tone = severityTone(activity?.severity);
 
   return (
     <div>
@@ -74,10 +77,10 @@ export function PacketStreamPanel({ events, entityIp, activity, allActivities, o
         </div>
       )}
       {activity && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '8px 14px', background: 'rgba(239,68,68,0.06)', borderBottom: '1px solid rgba(239,68,68,0.25)', fontSize: 11 }}>
-          <span style={{ width: 8, height: 8, borderRadius: 2, background: '#ef4444' }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '8px 14px', background: toneMix(tone, 6), borderBottom: `1px solid ${toneMix(tone, 25)}`, fontSize: 11 }}>
+          <span style={{ width: 8, height: 8, borderRadius: 2, background: toneColor(tone) }} />
           <span style={{ color: 'var(--text-secondary)' }}>
-            Highlighting <strong style={{ color: '#ef4444' }}>{activity.label} : {activityPortLabel(activity)}</strong>
+            Highlighting <strong style={{ color: toneColor(tone) }}>{activity.label} : {activityPortLabel(activity)}</strong> ({activity.severity})
             {' '}· {matchCount} packet{matchCount === 1 ? '' : 's'}
             {fromSamples && <span style={{ color: 'var(--text-muted)' }}> (captured samples — older than the live buffer)</span>}
           </span>
@@ -115,16 +118,16 @@ export function PacketStreamPanel({ events, entityIp, activity, allActivities, o
                   <tr key={r.id ?? i} ref={isFirst ? firstMatchRef : undefined}
                     style={{
                       borderBottom: '1px solid var(--border-subtle)',
-                      background: r.matched ? 'rgba(239,68,68,0.14)' : r.host ? 'rgba(99,102,241,0.10)' : 'transparent',
-                      boxShadow: r.matched ? 'inset 3px 0 0 #ef4444' : r.host ? 'inset 3px 0 0 var(--primary)' : 'none',
+                      background: r.matched ? toneMix(tone, 6) : r.host ? 'rgba(99,102,241,0.10)' : 'transparent',
+                      boxShadow: r.matched ? `inset 3px 0 0 ${toneColor(tone)}` : r.host ? 'inset 3px 0 0 var(--primary)' : 'none',
                       opacity: (activity || entityIp) && !hit ? 0.5 : 1,
                     }}>
                     <td style={{ ...td, color: 'var(--text-muted)' }}>{new Date(r.timestamp).toLocaleTimeString('en-US', { hour12: false })}</td>
                     <td style={{ ...td, fontWeight: 700 }}>{r.protocol}</td>
-                    <td style={{ ...td, color: r.matched ? '#b91c1c' : r.src_ip === entityIp ? 'var(--primary)' : 'var(--text-secondary)', fontWeight: r.src_ip === entityIp ? 700 : 400 }}>{r.src_ip}<span style={port}>:{r.src_port}</span></td>
-                    <td style={{ ...td, color: r.matched ? '#b91c1c' : r.dst_ip === entityIp ? 'var(--primary)' : 'var(--text-secondary)', fontWeight: r.dst_ip === entityIp ? 700 : 400 }}>{r.dst_ip}<span style={port}>:{r.dst_port}</span></td>
+                    <td style={{ ...td, color: r.matched ? toneColor(tone) : r.src_ip === entityIp ? 'var(--primary)' : 'var(--text-secondary)', fontWeight: r.src_ip === entityIp ? 700 : 400 }}>{r.src_ip}<span style={port}>:{r.src_port}</span></td>
+                    <td style={{ ...td, color: r.matched ? toneColor(tone) : r.dst_ip === entityIp ? 'var(--primary)' : 'var(--text-secondary)', fontWeight: r.dst_ip === entityIp ? 700 : 400 }}>{r.dst_ip}<span style={port}>:{r.dst_port}</span></td>
                     <td style={{ ...td, color: 'var(--text-muted)' }}>{r.packet_size}B</td>
-                    <td title={r.payload_info} style={{ ...td, maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', color: susp ? '#dc2626' : 'var(--text-secondary)' }}>{r.payload_info || '-'}</td>
+                    <td title={r.payload_info} style={{ ...td, maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', color: r.matched ? toneColor(tone) : susp ? toneColor('medium') : 'var(--text-secondary)' }}>{r.payload_info || '-'}</td>
                   </tr>
                 );
               })}

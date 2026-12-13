@@ -36,7 +36,7 @@ export function AlertDetailsDrawer() {
       <div className="at-backdrop" onClick={() => selectAlert(null)} />
 
       {/* Drawer (440px) */}
-      <aside ref={drawerRef} tabIndex={-1} className="at-drawer" role="dialog" aria-modal="true" aria-label={`Alert details: ${alert.title}`}>
+      <aside ref={drawerRef} tabIndex={-1} className="at-drawer" role="dialog" aria-modal="false" aria-label={`Alert details: ${alert.title}`}>
         <div className="at-drawer__bar">
           <span className="at-drawer__bar-label">Alert details</span>
           <button

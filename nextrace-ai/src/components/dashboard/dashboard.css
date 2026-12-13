@@ -16,13 +16,13 @@
   --sd-border-strong: #E2E8F0;
   --sd-text-primary: #0F172A;
   --sd-text-secondary: #475569;
-  --sd-critical: #DC2626;
-  --sd-high: #EA580C;
-  --sd-medium: #D97706;
-  --sd-low: #16A34A;
+  /* Severity and score colours come from the shared risk tones (index.css); --sd-ok is "healthy". */
+  --sd-critical: var(--risk-critical);
+  --sd-high: var(--risk-high);
+  --sd-medium: var(--risk-medium);
+  --sd-ok: var(--risk-ok);
   --sd-accent: #1E40AF;
   --sd-on-accent: #FFFFFF;
-  --sd-forecast: #0F766E;
 
   font-family: 'Inter', system-ui, sans-serif;
   font-size: 13.5px;
@@ -39,14 +39,9 @@
   --sd-border-strong: #334155;
   --sd-text-primary: #F1F5F9;
   --sd-text-secondary: #94A3B8;
-  --sd-critical: #F87171;
-  --sd-high: #FB923C;
-  --sd-medium: #FBBF24;
-  --sd-low: #4ADE80;
   --sd-accent: #3B82F6;
   /* White on #3B82F6 is under 4.5:1, so the solid button takes dark text in dark mode. */
   --sd-on-accent: #020617;
-  --sd-forecast: #2DD4BF;
 }
 
 /* The app layout owns the page background. */
@@ -162,6 +157,11 @@
 .sd-btn:hover { background: var(--sd-bg-elevated); border-color: var(--sd-text-secondary); }
 .sd-btn-primary { background: var(--sd-accent); border-color: var(--sd-accent); color: var(--sd-on-accent); }
 .sd-btn-primary:hover { background: var(--sd-accent); border-color: var(--sd-accent); filter: brightness(1.1); }
+/* The forecast's review button agrees with the forecast's risk tone. */
+.sd-btn-risk, .sd-btn-risk:hover { background: var(--forecast-tone); border-color: var(--forecast-tone); color: var(--risk-on); }
+/* Darkened in light mode (white text), brightened in dark mode (dark text): both keep AA. */
+.sd-btn-risk:hover { filter: brightness(0.92); }
+[data-theme="dark"] .sd-btn-risk:hover { filter: brightness(1.1); }
 .sd-link {
   display: inline-flex;
   align-items: center;
@@ -181,7 +181,7 @@
 .sd-action-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 
 /* ── Attack forecast (primary focal point) ──────────────────────── */
-.sd-forecast { padding: 20px 22px; gap: 16px; border-color: var(--sd-border-strong); border-top: 3px solid var(--sd-forecast); }
+.sd-forecast { padding: 20px 22px; gap: 16px; border-color: var(--sd-border-strong); border-top: 3px solid var(--forecast-tone); }
 .sd-forecast-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: center; }
 .sd-eyebrow { font-size: 12.5px; color: var(--sd-text-secondary); }
 .sd-headline { font-size: 28px; font-weight: 600; line-height: 1.2; margin-top: 2px; }
@@ -195,8 +195,8 @@
 .sd-chain li span { display: block; }
 .sd-chain li .sd-chain-tag { font-size: 11.5px; font-weight: 550; }
 .sd-chain li[data-mark="current"] { border-top-color: var(--sd-text-primary); color: var(--sd-text-primary); font-weight: 600; }
-.sd-chain li[data-mark="next"] { border-top: 3px dashed var(--sd-forecast); color: var(--sd-text-primary); font-weight: 600; }
-.sd-chain li[data-mark="next"] .sd-chain-tag { color: var(--sd-forecast); }
+.sd-chain li[data-mark="next"] { border-top: 3px dashed var(--forecast-tone); color: var(--sd-text-primary); font-weight: 600; }
+.sd-chain li[data-mark="next"] .sd-chain-tag { color: var(--forecast-tone); }
 
 .sd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: auto; }
 
@@ -258,7 +258,7 @@
 .sd-nowrap { white-space: nowrap; }
 .sd-cell-inline { display: inline-flex; align-items: center; gap: 8px; }
 
-.sd-entities[data-highlight="true"] { border-color: var(--sd-critical); outline: 1px solid var(--sd-critical); }
+.sd-entities[data-highlight="true"] { border-color: var(--sd-accent); outline: 1px solid var(--sd-accent); }
 .sd-search {
   width: 160px;
   padding: 6px 10px;

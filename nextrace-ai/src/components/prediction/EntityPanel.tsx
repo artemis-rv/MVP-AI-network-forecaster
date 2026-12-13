@@ -1,27 +1,23 @@
 // NEXTRACE AI — Entity box: the activities found for the selected host (click one to highlight its
-// packets in the raw stream) and the IPs it communicated with.
+// packets in the raw stream), the IPs it communicated with and, for the organisation's own hosts,
+// a "Vulnerabilities and details" drop-down (asset record + what the traffic shows).
 
-import { useMemo } from 'react';
-import { X, Sparkles, FileText, MousePointerClick, ArrowRight, ArrowLeft, ArrowLeftRight } from 'lucide-react';
+import { useId, useMemo, useState } from 'react';
+import { X, Sparkles, FileText, MousePointerClick, ArrowRight, ArrowLeft, ArrowLeftRight, ChevronDown, ChevronRight } from 'lucide-react';
 import { useLiveStore } from '@/store/liveStore';
 import { useInvestigationStore } from '@/store/investigationStore';
 import { significantActivities, type GroupedActivity } from '@/lib/activityGrouping';
-import { ROLE_STYLE, activityPortLabel, type AttackRoles, type HostRole } from './attackRoles';
-
-const HOSTNAME_MAP: Record<string, string> = {
-  '192.168.1.10': 'WS-ANALYST-01',
-  '192.168.1.25': 'APP-SERVER-01',
-  '192.168.1.50': 'DB-SERVER-01',
-  '8.8.8.8':      'dns.google',
-  '203.0.113.5':  'external-c2.demo',
-};
-const hostnameOf = (ip: string) => HOSTNAME_MAP[ip] ?? `host-${ip.split('.').pop()}`;
+import { severityTone, toneColor, worstTone, type Tone } from '@/lib/riskTone';
+import { inventoryRecord, ipInCidr, isOrganisationHost, observedServicePorts, organisationNetwork } from '@/lib/assetInventory';
+import { ROLE_STYLE, activityPortLabel, roleStyle, type AttackRoles, type HostRole } from './attackRoles';
 
 interface Peer { ip: string; out: number; in: number; suspicious: boolean }
 
-export function EntityPanel({ entityIp, roles, activeActivityId, onSelectActivity, onSelectIp, onClear, onGenerateFindings, onEntityReport }: {
+export function EntityPanel({ entityIp, roles, nextTone, activeActivityId, onSelectActivity, onSelectIp, onClear, onGenerateFindings, onEntityReport }: {
   entityIp: string | null;
   roles: AttackRoles;
+  /** Risk tone of the live forecast: colours the predicted next host. */
+  nextTone: Tone;
   activeActivityId: string | null;
   onSelectActivity: (a: GroupedActivity) => void;
   onSelectIp: (ip: string) => void;
@@ -29,8 +25,13 @@ export function EntityPanel({ entityIp, roles, activeActivityId, onSelectActivit
   onGenerateFindings: () => void;
   onEntityReport: () => void;
 }) {
-  const { liveNodes, liveEdges, displayEvents, activities } = useLiveStore();
+  const { liveNodes, liveEdges, displayEvents, activities, hostEvents, session } = useLiveStore();
   const { findings, showFindingCard } = useInvestigationStore();
+  // Closed by default; stays open while the analyst clicks from host to host.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsId = useId();
+  const replay = session?.replay;
+  const record = entityIp ? inventoryRecord(entityIp, replay?.hosts) : null;
 
   const entityActivities = useMemo(() => !entityIp ? [] :
     significantActivities(activities)
@@ -59,6 +60,9 @@ export function EntityPanel({ entityIp, roles, activeActivityId, onSelectActivit
     return [...map.values()].sort((a, b) => Number(b.suspicious) - Number(a.suspicious) || (b.out + b.in) - (a.out + a.in));
   }, [entityIp, liveEdges, displayEvents]);
 
+  const servicePorts = useMemo(() => entityIp ? observedServicePorts(hostEvents[entityIp] ?? [], entityIp) : [],
+    [entityIp, hostEvents]);
+
   if (!entityIp) {
     return (
       <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, textAlign: 'center', padding: '22px 16px', color: 'var(--text-muted)' }}>
@@ -71,11 +75,21 @@ export function EntityPanel({ entityIp, roles, activeActivityId, onSelectActivit
 
   const role = (Object.keys(ROLE_STYLE) as HostRole[]).find(r => roles[r] === entityIp)
     ?? (liveNodes.some(n => n.ip === entityIp && n.type === 'suspicious') ? 'suspicious' : undefined);
-  // Light card tint matching the host's colour in the graph (blue for any other internal host).
-  const tint = role
-    ? { background: `color-mix(in srgb, ${ROLE_STYLE[role].bg} 55%, var(--bg-card))`, border: `1px solid ${ROLE_STYLE[role].color}55` }
-    : { background: 'color-mix(in srgb, #eff6ff 70%, var(--bg-card))', border: '1px solid #3b82f640' };
+  const style = role ? roleStyle(role, nextTone) : undefined;
+  // Faint card tint matching the host's colour in the graph (blue for any other internal host).
+  const hostColor = style?.color ?? '#3b82f6';
+  const tint = {
+    background: `color-mix(in srgb, ${hostColor} var(--role-tint), var(--bg-card))`,
+    border: `1px solid color-mix(in srgb, ${hostColor} 33%, transparent)`,
+  };
   const finding = showFindingCard ? findings[0] : undefined;
+  // Real names only: the asset record when there is one. Without one, the live map's "Workstation" /
+  // "Server" label is a guess from the address's last number, so it is not shown; "External" is a fact
+  // of the address (not a private range) and is.
+  const graphLabel = liveNodes.find(n => n.ip === entityIp)?.label.replace(/ \(suspicious\)$/, '') ?? null;
+  const subtitle = record ? [record.hostname, record.role].filter(Boolean).join(' · ') : graphLabel === 'External' ? graphLabel : null;
+  const showDetails = isOrganisationHost(entityIp, role);
+  const orgNet = organisationNetwork(replay?.organisation);
 
   return (
     <>
@@ -85,13 +99,13 @@ export function EntityPanel({ entityIp, roles, activeActivityId, onSelectActivit
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 14, fontWeight: 800, fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>{entityIp}</span>
-              {role && (
-                <span style={{ fontSize: 9, fontWeight: 800, padding: '1px 7px', borderRadius: 999, textTransform: 'uppercase', color: ROLE_STYLE[role].color, background: ROLE_STYLE[role].bg }}>
-                  {ROLE_STYLE[role].label}
+              {style && (
+                <span style={{ fontSize: 9, fontWeight: 800, padding: '1px 7px', borderRadius: 999, textTransform: 'uppercase', color: style.text, background: style.bg }}>
+                  {style.label}
                 </span>
               )}
             </div>
-            <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{hostnameOf(entityIp)}</div>
+            {subtitle && <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{subtitle}</div>}
           </div>
           <IconBtn title="Generate findings" onClick={onGenerateFindings}><Sparkles size={12} /></IconBtn>
           <IconBtn title="Entity report" onClick={onEntityReport}><FileText size={12} /></IconBtn>
@@ -107,22 +121,25 @@ export function EntityPanel({ entityIp, roles, activeActivityId, onSelectActivit
             {entityActivities.map(a => {
               const active = a.id === activeActivityId;
               const outbound = a.sources.includes(entityIp);
+              const tone = severityTone(a.severity);
               return (
                 <button key={a.id} type="button" onClick={() => onSelectActivity(a)}
                   title={`${a.reason}\nClick to highlight its packets in the raw stream`}
                   style={{
                     display: 'flex', alignItems: 'center', gap: 6, width: '100%', textAlign: 'left', cursor: 'pointer',
                     padding: '6px 8px', borderRadius: 6, fontSize: 11,
-                    border: `1px solid ${active ? '#ef4444' : 'var(--border-subtle)'}`,
-                    background: active ? 'rgba(239,68,68,0.08)' : 'var(--bg-card)',
+                    border: `1px solid ${active ? toneColor(tone) : 'var(--border-subtle)'}`,
+                    // Mixed over the card, not the tinted box behind it, so the label colours keep their contrast.
+                    background: active ? `color-mix(in srgb, ${toneColor(tone)} 6%, var(--bg-card))` : 'var(--bg-card)',
                   }}>
-                  <span title={outbound ? 'Initiated by this host' : 'Targeting this host'} style={{ display: 'inline-flex', color: outbound ? '#ef4444' : '#f97316', flexShrink: 0 }}>
+                  <span title={outbound ? 'Initiated by this host' : 'Targeting this host'} style={{ display: 'inline-flex', color: toneColor(tone), flexShrink: 0 }}>
                     {outbound ? <ArrowRight size={11} /> : <ArrowLeft size={11} />}
                   </span>
                   <span style={{ fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.label}</span>
-                  <span style={{ marginLeft: 'auto', fontFamily: 'var(--font-mono)', color: active ? '#ef4444' : 'var(--text-muted)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                  <span style={{ marginLeft: 'auto', fontFamily: 'var(--font-mono)', color: active ? toneColor(tone) : 'var(--text-muted)', whiteSpace: 'nowrap', flexShrink: 0 }}>
                     : {activityPortLabel(a)}
                   </span>
+                  <span style={{ fontSize: 9, fontWeight: 800, color: toneColor(tone), flexShrink: 0 }}>{a.severity}</span>
                 </button>
               );
             })}
@@ -137,12 +154,15 @@ export function EntityPanel({ entityIp, roles, activeActivityId, onSelectActivit
           <div style={{ display: 'flex', flexDirection: 'column', maxHeight: 180, overflowY: 'auto' }}>
             {peers.map(p => {
               const peerRole = (Object.keys(ROLE_STYLE) as HostRole[]).find(r => roles[r] === p.ip);
+              // A suspicious peer has no severity of its own: it takes that of the activities it shares with this host.
+              const peerTone = worstTone(entityActivities.filter(a => a.sources.includes(p.ip) || a.targets.includes(p.ip)).map(a => a.severity));
               return (
-                <button key={p.ip} type="button" onClick={() => onSelectIp(p.ip)} title={`Open ${p.ip}`}
+                <button key={p.ip} type="button" onClick={() => onSelectIp(p.ip)} title={p.suspicious ? `Open ${p.ip} (suspicious traffic)` : `Open ${p.ip}`}
                   style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', padding: '4px 2px', fontSize: 11, background: 'none', border: 'none', borderBottom: '1px solid var(--border-subtle)', cursor: 'pointer', textAlign: 'left' }}>
-                  <span style={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, background: peerRole ? ROLE_STYLE[peerRole].color
+                  <span style={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, background: peerRole ? roleStyle(peerRole, nextTone).color
                     : liveNodes.some(n => n.ip === p.ip && n.type === 'suspicious') ? ROLE_STYLE.suspicious.color : '#3b82f6' }} />
-                  <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: p.suspicious ? '#ef4444' : 'var(--text-primary)' }}>{p.ip}</span>
+                  <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--text-primary)' }}>{p.ip}</span>
+                  {p.suspicious && <span style={{ fontSize: 9, fontWeight: 800, color: toneColor(peerTone) }}>suspicious</span>}
                   <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 3, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                     {p.out > 0 && p.in > 0 ? <ArrowLeftRight size={10} /> : p.out > 0 ? <ArrowRight size={10} /> : <ArrowLeft size={10} />}
                     {(p.out + p.in).toLocaleString()} pkts
@@ -150,6 +170,64 @@ export function EntityPanel({ entityIp, roles, activeActivityId, onSelectActivit
                 </button>
               );
             })}
+          </div>
+        )}
+
+        {/* Vulnerabilities and details: organisation-owned hosts only (rule in lib/assetInventory). */}
+        {showDetails && (
+          <div style={{ marginTop: 12, borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
+            <button type="button" aria-expanded={detailsOpen} aria-controls={detailsId} onClick={() => setDetailsOpen(v => !v)}
+              style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', padding: '2px 0', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
+              <span style={{ ...sectionLabel, marginBottom: 0 }}>Vulnerabilities and details</span>
+              <span style={{ marginLeft: 'auto', display: 'inline-flex', color: 'var(--text-muted)' }}>
+                {detailsOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              </span>
+            </button>
+            {detailsOpen && (
+              <div id={detailsId} style={{ marginTop: 8 }}>
+                <dl style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', gap: '4px 10px', margin: '0 0 10px', fontSize: 11 }}>
+                  <Kv label="Hostname" value={record?.hostname ?? 'No record'} muted={!record?.hostname} />
+                  <Kv label="Role" value={record ? record.role : 'No record'} muted={!record} />
+                  <Kv label="Network" value={orgNet
+                    ? ipInCidr(entityIp, orgNet) ? `${orgNet} (organisation network)` : `Private address, outside ${orgNet}`
+                    : 'Private address (internal)'} />
+                  {(role === 'victim' || role === 'next') ? (
+                    <Kv label="Attack status" value={role === 'victim' ? 'Under attack (victim)' : 'Predicted next target'} />
+                  ) : roles.compromised?.includes(entityIp) ? (
+                    <Kv label="Attack status" value="Attacked earlier in this incident" />
+                  ) : null}
+                  <Kv label="Operating system" value="No record" muted />
+                  <Kv label="Criticality" value="No record" muted />
+                </dl>
+
+                <div style={sectionLabel}>Service ports seen</div>
+                {servicePorts.length === 0 ? (
+                  <div style={{ ...emptyText, marginBottom: 10 }}>None seen in recent packets.</div>
+                ) : (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 10 }}>
+                    {servicePorts.map(s => (
+                      <span key={s.port} title={`${s.packets.toLocaleString()} packets on port ${s.port}`} style={chipStyle}>
+                        {s.port} {s.protocols.join('/')}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div style={sectionLabel}>CVE vulnerabilities</div>
+                {record && record.vulnerabilities.length > 0 ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 10 }}>
+                    {record.vulnerabilities.map(v => <span key={v} style={chipStyle}>{v}</span>)}
+                  </div>
+                ) : (
+                  <div style={{ ...emptyText, marginBottom: 10 }}>No vulnerability record for this host.</div>
+                )}
+
+                <div style={{ fontSize: 9, color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                  {record ? 'Hostname and role from the monitored network\'s host list.' : 'No asset record for this host.'}
+                  {' '}Ports are from packets seen in this session.
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -186,6 +264,20 @@ function IconBtn({ title, onClick, children }: { title: string; onClick: () => v
     </button>
   );
 }
+
+function Kv({ label, value, muted = false }: { label: string; value: string; muted?: boolean }) {
+  return (
+    <>
+      <dt style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{label}</dt>
+      <dd style={{ margin: 0, minWidth: 0, overflowWrap: 'anywhere', fontWeight: muted ? 500 : 700, color: muted ? 'var(--text-muted)' : 'var(--text-primary)' }}>{value}</dd>
+    </>
+  );
+}
+
+const chipStyle: React.CSSProperties = {
+  fontSize: 10, fontFamily: 'var(--font-mono)', fontWeight: 700, padding: '1px 7px', borderRadius: 999,
+  border: '1px solid var(--border-default)', background: 'var(--bg-card)', color: 'var(--text-secondary)',
+};
 
 const cardStyle: React.CSSProperties = {
   background: 'var(--bg-card)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-default)',

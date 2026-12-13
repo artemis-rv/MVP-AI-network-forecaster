@@ -9,6 +9,7 @@ import { SeverityBreakdown, AttackCategories, tacticBreakdown } from '@/componen
 import { useLiveStore } from '@/store/liveStore';
 import { useAlertStore } from '@/store/alertStore';
 import { useSessionAlerts } from '@/lib/useSessionAlerts';
+import { isPausedRun } from '@/lib/liveRun';
 import { deriveRiskEntities, type DashboardEntity, type EntityRiskLevel } from '@/utils/entityRisk';
 import { significantActivities, SEVERITY_RANK, type GroupedActivity } from '@/lib/activityGrouping';
 import {
@@ -139,9 +140,9 @@ export function DashboardPage() {
               title: 'Alert summary',
               items: [
                 { label: 'Total Alerts', value: stats.total },
-                { label: 'Unresolved', value: unresolved, highlight: 'warning' as const },
-                { label: 'Critical', value: stats.critical, highlight: 'critical' as const },
-                { label: 'High', value: stats.high, highlight: 'warning' as const },
+                { label: 'Unresolved', value: unresolved },
+                { label: 'Critical', value: stats.critical, highlight: stats.critical > 0 ? 'critical' as const : undefined },
+                { label: 'High', value: stats.high, highlight: stats.high > 0 ? 'warning' as const : undefined },
                 { label: 'Latest', value: latest?.title ?? 'None yet' },
               ],
             };
@@ -153,8 +154,8 @@ export function DashboardPage() {
               title: 'Top Risk Entities',
               items: [
                 { label: 'High-Risk Entities', value: entityCounts.high },
-                { label: 'Suspicious Sources', value: entities.filter(e => e.status !== 'Targeted asset').length, highlight: 'critical' as const },
-                { label: 'Targeted Assets', value: entities.filter(e => e.status === 'Targeted asset').length, highlight: 'warning' as const },
+                { label: 'Suspicious Sources', value: entities.filter(e => e.status !== 'Targeted asset').length },
+                { label: 'Targeted Assets', value: entities.filter(e => e.status === 'Targeted asset').length },
                 { label: 'Top Entity IP', value: rankedEntities.find(e => e.riskLevel === 'High')?.ip || 'None', highlight: 'primary' as const },
                 { label: 'Total Tracked', value: entityCounts.total },
               ]
@@ -199,7 +200,7 @@ export function DashboardPage() {
         <div className="sd-area-entities">
           <NetworkEntities
             entities={rankedEntities}
-            sessionLabel={runId ? `${runId}${isLive ? '' : ' (stopped)'}` : null}
+            sessionLabel={runId ? `${runId}${isLive ? '' : isPausedRun(session) ? ' (paused)' : ' (stopped)'}` : null}
             riskFilter={entityRiskFilter}
             onRiskFilterChange={setEntityRiskFilter}
             highlighted={highlightEntities}

@@ -10,7 +10,7 @@ import { type GroupedActivity, isActivityActive, formatActivityDuration } from '
 export function SeverityPill({ severity }: { severity: AlertSeverity }) {
   const s = SEVERITY_STYLE[severity];
   return (
-    <span style={{ fontSize: 10, fontWeight: 800, padding: '2px 8px', borderRadius: 999, background: s.bg, color: s.color, border: `1px solid ${s.color}30`, letterSpacing: '0.3px', whiteSpace: 'nowrap' }}>
+    <span style={{ fontSize: 10, fontWeight: 800, padding: '2px 8px', borderRadius: 999, background: s.bg, color: s.color, border: `1px solid color-mix(in srgb, ${s.color} 25%, transparent)`, letterSpacing: '0.3px', whiteSpace: 'nowrap' }}>
       {severity}
     </span>
   );
@@ -88,7 +88,7 @@ export function ActivityList({
                   <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2, display: 'flex', gap: 6, alignItems: 'center' }}>
                     <span style={{ fontFamily: 'var(--font-mono)' }}>{a.id}</span>
                     {live && (
-                      <span style={{ fontWeight: 700, color: active ? 'var(--color-live)' : 'var(--text-muted)' }}>
+                      <span style={{ fontWeight: 700, color: active ? 'var(--text-primary)' : 'var(--text-muted)' }}>
                         {active ? '● ongoing' : 'ended'}
                       </span>
                     )}
@@ -106,7 +106,7 @@ export function ActivityList({
                 </td>
                 <td style={{ padding: '8px 10px', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>{a.eventCount.toLocaleString()}</td>
                 <td style={{ padding: '8px 10px' }}><SeverityPill severity={a.severity} /></td>
-                <td style={{ padding: '8px 10px', fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-secondary)' }}>{a.confidence}%</td>
+                <td style={{ padding: '8px 10px', fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700, color: SEVERITY_STYLE[a.severity].color }}>{a.confidence}%</td>
               </tr>
             );
           })}

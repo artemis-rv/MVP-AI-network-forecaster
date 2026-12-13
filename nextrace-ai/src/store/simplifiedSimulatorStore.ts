@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { useLiveStore } from '@/store/liveStore';
 import { assetRole, isInternalIp } from '@/lib/socPlaybook';
+import { observedServicePorts } from '@/lib/assetInventory';
 
 export interface TopologyNode {
   id: string;
@@ -14,6 +15,14 @@ export interface TopologyNode {
   vulnerabilities: string[];
   criticality: 'Low' | 'Medium' | 'High' | 'Critical';
   baseRisk: number;
+  /**
+   * Built from live traffic, with no asset record behind it. Its OS, CVEs and criticality are unknown:
+   * `criticality` / `baseRisk` are only the simulator's scoring weights by host type and must not be
+   * shown as facts; `ports` holds the service ports seen in traffic, or '' when none were seen.
+   */
+  observedOnly?: boolean;
+  /** The live store flagged this host suspicious (it started a significant attack activity). */
+  flagged?: boolean;
 }
 
 export interface TopologyEdge {
@@ -274,7 +283,23 @@ function calculatePriority(target: TopologyNode): number {
 function getReason(target: TopologyNode): string {
   if (target.vulnerabilities.length > 0) return `Exploitable vulnerability: ${target.vulnerabilities[0]}`;
   if (target.criticality === 'Critical' || target.criticality === 'High') return `High value target (${target.role})`;
+  if (!target.ports) return 'Reachable over a connection seen in traffic';
   return `Exposed listening ports (${target.ports})`;
+}
+
+/**
+ * Who made the first observed step into `victim`: a flagged (or threat-actor) host that holds a
+ * foothold, else the source of an observed attack link into the victim, else any other compromised
+ * host. The victim itself only when nothing else holds a foothold.
+ */
+function chainSource(nodes: TopologyNode[], edges: TopologyEdge[], compromised: Set<string>, victim: string | null): TopologyNode | undefined {
+  const others = nodes.filter(n => n.id !== victim);
+  return others.find(n => (n.category === 'suspicious' || n.flagged) && compromised.has(n.id))
+    || others.find(n => edges.some(e => e.isObservedAttack && e.source === n.id && e.target === victim))
+    || others.find(n => compromised.has(n.id))
+    // No attack observed yet: the foothold itself (a step from the attacker to itself, as before).
+    || nodes.find(n => n.id === victim)
+    || nodes[0];
 }
 
 export interface CandidateEdge {
@@ -469,12 +494,15 @@ export const useSimplifiedSimulatorStore = create<SimplifiedSimulatorStore>((set
 
       // If live store has nodes, merge and enrich with default topology
       if (liveNodes && liveNodes.length >= 3) {
+        const hostEvents = useLiveStore.getState().hostEvents ?? {};
         const liveEnriched: TopologyNode[] = liveNodes.map(n => {
           const type = n.type || 'server';
           let role = n.label || 'Host';
-          let ports = '80, 443';
-          let os = 'Linux 5.15';
-          let vulns: string[] = [];
+          // No asset record exists for live hosts: OS and CVEs stay unknown, and the ports are only
+          // the service ports actually seen in this session's traffic.
+          const ports = observedServicePorts(hostEvents[n.ip] ?? [], n.ip).map(p => p.port).join(', ');
+          const os = '';
+          const vulns: string[] = [];
           let criticality: 'Low' | 'Medium' | 'High' | 'Critical' = 'Medium';
           let baseRisk = 40;
 
@@ -489,27 +517,20 @@ export const useSimplifiedSimulatorStore = create<SimplifiedSimulatorStore>((set
             ? (type === 'suspicious' ? 'suspicious' : 'external')
             : namedServer || (!namedEndpoint && (type === 'server' || assetRole(n.ip) === 'Server')) ? 'server' : 'workstation';
 
+          // Scoring weights by host type only (see TopologyNode.observedOnly), not asset facts.
           if (category === 'suspicious') {
             role = 'External Threat Actor';
-            os = 'Kali Linux';
-            ports = 'Unknown';
             baseRisk = 20;
           } else if (category === 'external') {
             role = 'External Host';
-            os = 'Unknown';
-            ports = 'Unknown';
             criticality = 'Low';
             baseRisk = 20;
           } else if (category === 'server') {
             role = 'Enterprise Server';
-            ports = '80, 443, 8080, 22';
-            vulns = ['CVE-2021-44228'];
             criticality = 'High';
             baseRisk = 75;
           } else {
             role = 'Internal Endpoint';
-            ports = '135, 445, 3389';
-            vulns = ['CVE-2024-21412'];
             criticality = 'Medium';
             baseRisk = 50;
           }
@@ -526,6 +547,8 @@ export const useSimplifiedSimulatorStore = create<SimplifiedSimulatorStore>((set
             vulnerabilities: vulns,
             criticality,
             baseRisk,
+            observedOnly: true,
+            flagged: type === 'suspicious',
           };
         });
 
@@ -569,8 +592,7 @@ export const useSimplifiedSimulatorStore = create<SimplifiedSimulatorStore>((set
       const candidates = computeCandidates(initialCompromised, snapshotNodes, snapshotEdges, 0);
       const plan = computeProjectedPlan(get().k, initialCompromised, snapshotNodes, snapshotEdges);
 
-      const sourceNode = snapshotNodes.find(n => n.category === 'suspicious' && initialCompromised.has(n.id))
-        || snapshotNodes.find(n => initialCompromised.has(n.id)) || snapshotNodes[0];
+      const sourceNode = chainSource(snapshotNodes, snapshotEdges, initialCompromised, latestVictim);
       const targetNode = snapshotNodes.find(n => n.id === latestVictim) || (snapshotNodes.length > 1 ? snapshotNodes[1] : snapshotNodes[0]);
       const mitre = (targetNode && sourceNode) ? getMitreDetails(targetNode, sourceNode) : null;
 
@@ -634,8 +656,7 @@ export const useSimplifiedSimulatorStore = create<SimplifiedSimulatorStore>((set
       const candidates = computeCandidates(defaultCompromised, snapshotNodes, snapshotEdges, 0);
       const plan = computeProjectedPlan(k, defaultCompromised, snapshotNodes, snapshotEdges);
 
-      const sourceNode = snapshotNodes.find(n => n.category === 'suspicious' && defaultCompromised.has(n.id))
-        || snapshotNodes.find(n => defaultCompromised.has(n.id)) || snapshotNodes[0];
+      const sourceNode = chainSource(snapshotNodes, snapshotEdges, defaultCompromised, latestVictim);
       const targetNode = snapshotNodes.find(n => n.id === latestVictim) || (snapshotNodes.length > 1 ? snapshotNodes[1] : snapshotNodes[0]);
       const mitre = (targetNode && sourceNode) ? getMitreDetails(targetNode, sourceNode) : null;
 

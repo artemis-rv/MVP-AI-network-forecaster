@@ -3,8 +3,8 @@
 
 import { useCallback, useMemo, useEffect, useState } from 'react';
 import {
-  ReactFlow, Background, Controls, MiniMap,
-  useNodesState, useEdgesState,
+  ReactFlow, Background, Controls,
+  useNodesState, useEdgesState, MarkerType,
   type Node, type Edge,
   Position, Handle,
 } from '@xyflow/react';
@@ -50,6 +50,9 @@ const NODE_COLORS: Record<HostKind, { bg: string; border: string; shadow: string
 const SUSPICIOUS_EDGE = '#ef4444';
 const NORMAL_EDGE = 'var(--border-default)';
 const SELECTED_BORDER = '#6366f1';
+/** Node fills are light tints in both themes, so their text stays dark. */
+const NODE_TEXT = '#0f172a';
+const NODE_TEXT_MUTED = '#475569';
 
 /** RFC1918 private IPv4 ranges: 10/8, 172.16/12, 192.168/16. */
 function isPrivateIp(ip: string): boolean {
@@ -104,7 +107,7 @@ function HistIpNode({ data, selected }: { data: Record<string, unknown>; selecte
           ? `0 0 0 3px rgba(99,102,241,0.3), 0 4px 14px rgba(0,0,0,0.12)`
           : `0 0 12px ${st.shadow}`,
         position: 'relative',
-        transition: 'all 0.15s ease',
+        transition: 'all 0.15s ease-out',
         cursor: 'pointer',
       }}
     >
@@ -126,16 +129,16 @@ function HistIpNode({ data, selected }: { data: Record<string, unknown>; selecte
               </span>
             )}
           </div>
-          <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)' }}>
+          <span style={{ fontSize: 10, fontWeight: 700, color: NODE_TEXT_MUTED }}>
             {d.peerCount} {d.peerCount === 1 ? 'peer' : 'peers'}
           </span>
         </div>
 
-        <div style={{ fontSize: 12, fontWeight: 800, fontFamily: 'var(--font-mono, monospace)', color: 'var(--text-primary)', letterSpacing: '-0.3px' }}>
+        <div style={{ fontSize: 12, fontWeight: 800, fontFamily: 'var(--font-mono, monospace)', color: NODE_TEXT, letterSpacing: '-0.3px' }}>
           {d.ip}
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4, fontSize: 10, color: 'var(--text-muted)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4, fontSize: 10, color: NODE_TEXT_MUTED }}>
           <span>{d.packetCount.toLocaleString()} pkts</span>
           <span>{formatBytes(d.byteCount)}</span>
         </div>
@@ -143,7 +146,7 @@ function HistIpNode({ data, selected }: { data: Record<string, unknown>; selecte
         {d.protocols && d.protocols.length > 0 && (
           <div style={{ display: 'flex', gap: 3, marginTop: 4, flexWrap: 'wrap' }}>
             {d.protocols.slice(0, 3).map(p => (
-              <span key={p} style={{ fontSize: 8, fontWeight: 700, padding: '1px 4px', borderRadius: 4, background: 'var(--bg-card)', color: 'var(--text-secondary)' }}>
+              <span key={p} style={{ fontSize: 8, fontWeight: 700, padding: '1px 4px', borderRadius: 4, background: '#ffffff', color: NODE_TEXT_MUTED }}>
                 {p}
               </span>
             ))}
@@ -177,6 +180,9 @@ function badgeStyle(color: string): React.CSSProperties {
 }
 
 const NODE_TYPES = { histIpNode: HistIpNode };
+
+/** Keeps fitted nodes clear of the legend (top right) and the zoom controls (bottom left). */
+const FIT_VIEW = { padding: { top: '20px', bottom: '20px', left: '52px', right: '200px' } } as const;
 
 // ── Smart Grid / Layered Layout Algorithm ─────────────────────────────────────
 
@@ -304,14 +310,14 @@ function _buildEdges(relationships: EntityRelationship[]): Edge[] {
       id:        `e-${rel.src_ip}-${rel.dst_ip}-${i}`,
       source:    rel.src_ip,
       target:    rel.dst_ip,
-      animated:  rel.is_suspicious,
+      markerEnd: { type: MarkerType.ArrowClosed, color: rel.is_suspicious ? SUSPICIOUS_EDGE : '#94a3b8' },
       style:     {
         stroke:      rel.is_suspicious ? SUSPICIOUS_EDGE : NORMAL_EDGE,
         strokeWidth: rel.is_suspicious ? 2.5 : 1.5,
       },
       label:     labelParts.join(' '),
       labelStyle: { fontSize: 9, fill: rel.is_suspicious ? SUSPICIOUS_EDGE : 'var(--text-muted)', fontWeight: 700 },
-      labelBgStyle: { fill: 'white', opacity: 0.88, rx: 4, ry: 4 },
+      labelBgStyle: { fill: 'var(--bg-card)', opacity: 0.92, rx: 4, ry: 4 },
       data:      { ...rel },
     };
   });
@@ -362,8 +368,7 @@ export function HistoricalNetworkGraph({ relationships }: { relationships: Entit
           top: 10,
           right: 10,
           zIndex: 10,
-          background: 'rgba(255,255,255,0.94)',
-          backdropFilter: 'blur(6px)',
+          background: 'var(--bg-card)',
           border: '1px solid var(--border-default)',
           borderRadius: 10,
           padding: '8px 12px',
@@ -394,8 +399,7 @@ export function HistoricalNetworkGraph({ relationships }: { relationships: Entit
             left: 12,
             zIndex: 10,
             width: 280,
-            background: 'rgba(255,255,255,0.96)',
-            backdropFilter: 'blur(8px)',
+            background: 'var(--bg-card)',
             border: '1px solid var(--border-default)',
             borderRadius: 12,
             padding: '12px 16px',
@@ -470,19 +474,12 @@ export function HistoricalNetworkGraph({ relationships }: { relationships: Entit
         onPaneClick={handlePaneClick}
         nodeTypes={NODE_TYPES}
         fitView
-        fitViewOptions={{ padding: 0.2 }}
+        fitViewOptions={FIT_VIEW}
         nodesDraggable
         style={{ background: 'var(--bg-workspace)' }}
       >
         <Background color="#cbd5e1" gap={20} />
-        <Controls showInteractive={false} style={{ background: 'var(--bg-card)', border: '1px solid #e2e8f0', borderRadius: 8 }} />
-        <MiniMap
-          nodeColor={n => {
-            const d = n.data as unknown as HistNodeData;
-            return d ? nodeStyle(d).border : NODE_COLORS.internal.border;
-          }}
-          style={{ background: 'var(--bg-workspace)', border: '1px solid #e2e8f0', borderRadius: 8 }}
-        />
+        <Controls showInteractive={false} fitViewOptions={FIT_VIEW} style={{ background: 'var(--bg-card)', border: '1px solid #e2e8f0', borderRadius: 8 }} />
       </ReactFlow>
     </div>
   );
